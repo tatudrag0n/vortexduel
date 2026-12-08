@@ -42,6 +42,7 @@
       position: relative;
       width: 100vw;
       height: 100vh;
+      height: 100dvh;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -57,8 +58,11 @@
     /* Top Right Utility Bar */
     .top-bar {
       position: absolute;
-      top: 12px;
-      right: 14px;
+      top: calc(12px + env(safe-area-inset-top));
+      right: calc(14px + env(safe-area-inset-right));
+      max-width: calc(100vw - 16px);
+      flex-wrap: wrap;
+      justify-content: flex-end;
       z-index: 40;
       display: flex;
       gap: 8px;
@@ -118,6 +122,9 @@
     .card {
       max-width: 820px;
       width: 100%;
+      max-height: calc(100vh - 24px);
+      max-height: calc(100dvh - 24px);
+      overflow-y: auto;
       background: var(--panel-bg);
       border: 1px solid rgba(255, 255, 255, 0.18);
       border-radius: 16px;
@@ -504,6 +511,11 @@
       .t-move { width: 60px; height: 60px; } .t-move.jump { width: 70px; height: 70px; }
       .act-grid.v2 { grid-template-columns: repeat(2, 64px); } .act-grid.v2 .t-act { width: 64px; height: 64px; } .act-grid.v2 .t-act.big { width: 74px; height: 74px; }
     }
+
+    /* ===== ROUND 3: visible-viewport fit ===== */
+    html, body { height: 100%; overscroll-behavior: none; }
+    #game-container { position: fixed; inset: 0; width: 100%; }
+    #toast-wrap { top: calc(56px + env(safe-area-inset-top)); }
   </style>
 </head>
 <body>
@@ -2712,7 +2724,27 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
     // ----------------------------------------------------------------------------
     // 5. GUARANTEED STARTUP BOOTSTRAP & MAIN GAME LOOP
     // ----------------------------------------------------------------------------
+    function fitViewport() {
+      const container = document.getElementById('game-container');
+      if (!container) return;
+      const vv = window.visualViewport;
+      const h = vv ? vv.height : window.innerHeight;
+      const w = vv ? vv.width : window.innerWidth;
+      container.style.height = h + 'px';
+      container.style.width = w + 'px';
+      if (vv) {
+        container.style.transform = `translate(${vv.offsetLeft || 0}px, ${vv.offsetTop || 0}px)`;
+      }
+    }
+    window.addEventListener('resize', fitViewport);
+    window.addEventListener('orientationchange', () => setTimeout(fitViewport, 60));
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', fitViewport);
+      window.visualViewport.addEventListener('scroll', fitViewport);
+    }
+
     function initGame() {
+      fitViewport();
       const sound = new SoundEngine();
       const canvas = document.getElementById('arena');
       const renderer = new Renderer(canvas);
