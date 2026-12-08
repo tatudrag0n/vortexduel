@@ -3261,11 +3261,13 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       let stickPtr = null;
       let stickOX = 0, stickOY = 0;
       let stickSamples = []; // {t, x, y} raw knob offsets for flick velocity
+      let stickPeaks = []; // {t, v} instantaneous velocity peaks (px/ms)
       let lastFlickAt = 0;
 
       function stickRelease() {
         stickPtr = null;
         stickSamples = [];
+        stickPeaks = [];
         touchState.left = touchState.right = touchState.down = false;
         if (stickKnob) stickKnob.style.transform = 'translate(0px, 0px)';
         if (stickBase) stickBase.classList.remove('show');
@@ -3288,20 +3290,26 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         touchState.right = nx > 0.32;
         touchState.down = ny > 0.55;
 
-        // Flick detection: knob moving fast while pushed out
+        // Flick detection: PEAK instantaneous velocity in the last 100ms.
+        // (Window-averaged velocity dilutes a real flick below any usable
+        // threshold, because the slow start of the gesture is included.)
+        const prevS = stickSamples[stickSamples.length - 1];
         stickSamples.push({ t: now, x: dx, y: dy });
-        while (stickSamples.length > 2 && now - stickSamples[0].t > 110) stickSamples.shift();
-        if (stickSamples.length >= 2 && now - lastFlickAt > 260) {
-          const s0 = stickSamples[0];
-          const dtMs = Math.max(1, now - s0.t);
-          const vx = (dx - s0.x) / dtMs; // px per ms
-          const vy = (dy - s0.y) / dtMs;
-          const speed = Math.hypot(vx, vy);
-          if (speed > 1.35 && dist > 24) {
+        if (prevS) {
+          const idt = Math.max(1, now - prevS.t);
+          const iv = Math.hypot(dx - prevS.x, dy - prevS.y) / idt;
+          stickPeaks.push({ t: now, v: iv });
+        }
+        while (stickPeaks.length && now - stickPeaks[0].t > 100) stickPeaks.shift();
+        while (stickSamples.length > 2 && now - stickSamples[0].t > 140) stickSamples.shift();
+        if (now - lastFlickAt > 260) {
+          const peak = stickPeaks.reduce((m, s) => Math.max(m, s.v), 0);
+          if (peak > 1.15 && dist > 22) {
             const fx = dx / (dist || 1);
             const fy = dy / (dist || 1);
             lastFlickAt = now;
             stickSamples = [];
+            stickPeaks = [];
             if (fy < -0.72 && Math.abs(fx) < 0.55) {
               // clean up-flick: jump instead of dash
               touchState.jumpPulseUntil = now + 90;
@@ -3322,6 +3330,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           stickOX = e.clientX;
           stickOY = e.clientY;
           stickSamples = [{ t: performance.now(), x: 0, y: 0 }];
+          stickPeaks = [];
           if (stickBase) {
             const zr = stickZone.getBoundingClientRect();
             stickBase.style.left = (e.clientX - zr.left) + 'px';
