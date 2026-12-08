@@ -9,15 +9,15 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg-void: #04060c;
-      --panel-bg: rgba(9, 14, 26, 0.88);
+      --bg-void: #0d1730;
+      --panel-bg: rgba(26, 38, 68, 0.92);
       --cyan: #00f0ff;
       --cyan-glow: rgba(0, 240, 255, 0.38);
       --magenta: #ff1e7a;
       --magenta-glow: rgba(255, 30, 122, 0.38);
       --gold: #ffcc00;
       --white: #f4f8ff;
-      --muted: #8a99b8;
+      --muted: #bccbe8;
       --border: rgba(255, 255, 255, 0.16);
     }
 
@@ -45,7 +45,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: radial-gradient(circle at 50% 45%, #0d162c 0%, #03050a 100%);
+      background: radial-gradient(circle at 50% 45%, #2a447c 0%, #101d3d 100%);
     }
 
     canvas#arena {
@@ -106,7 +106,7 @@
       align-items: center;
       justify-content: center;
       padding: 16px;
-      background: radial-gradient(circle at center, rgba(6, 10, 22, 0.45) 0%, rgba(3, 5, 11, 0.86) 100%);
+      background: radial-gradient(circle at center, rgba(16, 26, 52, 0.38) 0%, rgba(8, 14, 30, 0.78) 100%);
       backdrop-filter: blur(4px);
     }
 
@@ -166,7 +166,7 @@
     }
 
     .mode-panel {
-      background: rgba(14, 22, 42, 0.85);
+      background: rgba(38, 54, 96, 0.88);
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 18px;
@@ -254,7 +254,7 @@
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
       gap: 12px;
-      background: rgba(5, 8, 17, 0.78);
+      background: rgba(20, 32, 62, 0.85);
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 12px 16px;
@@ -345,7 +345,7 @@
     .modal-card {
       max-width: 640px;
       width: 100%;
-      background: #0a1020;
+      background: #1a2748;
       border: 1px solid var(--cyan);
       border-radius: 14px;
       padding: 22px;
@@ -475,6 +475,35 @@
     .toast { background: rgba(8,12,24,.94); border: 1px solid #c084fc; color: #fff; font-family: 'Noto Sans JP', sans-serif; font-size: 13px; font-weight: 700; padding: 10px 18px; border-radius: 999px; box-shadow: 0 10px 30px rgba(0,0,0,.6); animation: fadeUp .3s both; }
     .toast.err { border-color: var(--magenta); }
     @media (prefers-reduced-motion: reduce) { .card, .mode-panel, .online-panel, .controls-box, .quick-hint, .card h1.title { animation: none !important; } .start-btn::after { display: none; } }
+
+    /* ===== ROUND 2: BRIGHT + MOBILE + MOTION ===== */
+    .overlay { overflow-y: auto; }
+    /* Touch layer shows whenever a match enables it (not only coarse pointers) */
+    #touch-layer.active { display: block; }
+    .touch-cluster { position: absolute; bottom: calc(18px + env(safe-area-inset-bottom)); display: flex; gap: 12px; align-items: flex-end; pointer-events: none; }
+    .left-cluster { left: calc(14px + env(safe-area-inset-left)); }
+    .t-move, .t-act { pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none; color: #fff; font-family: 'Orbitron','Noto Sans JP',sans-serif; font-weight: 800; display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.25; }
+    .t-move { width: 72px; height: 72px; border-radius: 50%; background: rgba(24, 38, 74, 0.82); border: 2px solid rgba(255,255,255,0.4); font-size: 22px; }
+    .t-move.jump { width: 84px; height: 84px; font-size: 13px; border-color: var(--cyan); background: rgba(0, 90, 120, 0.55); letter-spacing: .04em; }
+    .t-move.small { width: 58px; height: 58px; font-size: 16px; opacity: .92; }
+    .act-grid.v2 { bottom: calc(18px + env(safe-area-inset-bottom)); right: calc(14px + env(safe-area-inset-right)); grid-template-columns: repeat(2, 76px); gap: 12px; }
+    .act-grid.v2 .t-act { width: 76px; height: 76px; font-size: 11px; background: rgba(24, 38, 74, 0.85); }
+    .act-grid.v2 .t-act.big { width: 88px; height: 88px; font-size: 13px; border-color: var(--cyan); border-width: 2.5px; background: rgba(0, 110, 145, 0.6); grid-row: span 1; }
+    .t-move.on, .t-act.on { transform: scale(0.92); background: rgba(0, 240, 255, 0.5) !important; box-shadow: 0 0 22px var(--cyan-glow); }
+    #rotate-hint { display: none; position: absolute; top: 52px; left: 50%; transform: translateX(-50%); background: rgba(10, 18, 38, 0.85); border: 1px solid var(--gold); color: var(--gold); font-family: 'Noto Sans JP', sans-serif; font-size: 12px; font-weight: 700; padding: 6px 14px; border-radius: 999px; pointer-events: none; white-space: nowrap; }
+    @media (pointer: coarse) and (orientation: portrait) { #touch-layer.active #rotate-hint { display: block; } }
+    @media (max-width: 680px) {
+      .card { padding: 18px 14px; }
+      .top-bar { top: 8px; right: 8px; }
+      .util-btn { padding: 6px 8px; font-size: 10px; }
+      .room-code-big { font-size: 26px; }
+      .stats-row { gap: 8px; }
+      .stat-tile .val { font-size: 16px; }
+    }
+    @media (max-height: 500px) and (pointer: coarse) {
+      .t-move { width: 60px; height: 60px; } .t-move.jump { width: 70px; height: 70px; }
+      .act-grid.v2 { grid-template-columns: repeat(2, 64px); } .act-grid.v2 .t-act { width: 64px; height: 64px; } .act-grid.v2 .t-act.big { width: 74px; height: 74px; }
+    }
   </style>
 </head>
 <body>
@@ -485,6 +514,7 @@
     <div class="top-bar">
       <button id="btn-home" class="util-btn" style="display:none;">⌂ TITLE</button>
       <button id="btn-net" class="util-btn"><span class="status-dot" id="net-dot"></span><span id="net-label">ONLINE</span></button>
+      <button id="btn-touch" class="util-btn">🎮 TOUCH</button>
       <button id="btn-sound" class="util-btn">🔊 SFX ON</button>
     </div>
 
@@ -617,11 +647,15 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
 
     <!-- Mobile Touch Overlay -->
     <div id="touch-layer">
-      <div class="joy-base" id="joy-base">
-        <div class="joy-knob" id="joy-knob"></div>
+      <div id="rotate-hint">📱 横向きにするともっと戦いやすいです</div>
+      <div class="touch-cluster left-cluster">
+        <button class="t-move" data-act="left" aria-label="左へ移動">◀</button>
+        <button class="t-move small" data-act="down" aria-label="下">▼</button>
+        <button class="t-move" data-act="right" aria-label="右へ移動">▶</button>
+        <button class="t-move jump" data-act="up" aria-label="ジャンプ">JUMP</button>
       </div>
-      <div class="act-grid">
-        <button class="t-act" data-act="slash" style="border-color:var(--cyan);">SLASH</button>
+      <div class="act-grid v2">
+        <button class="t-act big" data-act="slash" style="border-color:var(--cyan);">斬<br>SLASH</button>
         <button class="t-act" data-act="parry" style="border-color:var(--gold);">PARRY</button>
         <button class="t-act" data-act="dash">DASH</button>
         <button class="t-act" data-act="overdrive" style="border-color:var(--magenta);">OD ULT</button>
@@ -787,6 +821,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this.flashAlpha = 0;
         this.flashColor = '#ffffff';
         this.beams = [];
+        this.impacts = [];
         this.floatingTexts = [];
 
         this.players = [
@@ -870,6 +905,10 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         Object.assign(this, JSON.parse(JSON.stringify(state)));
       }
 
+      spawnImpact(x, y, kind, color) {
+        this.impacts.push({ x, y, kind, color, life: 0.38, maxLife: 0.38, seed: Math.random() * Math.PI * 2 });
+      }
+
       spawnText(x, y, text, color) {
         this.floatingTexts.push({ x, y, text, color, life: 0.85, maxLife: 0.85 });
       }
@@ -889,6 +928,11 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         for (let i = this.beams.length - 1; i >= 0; i--) {
           this.beams[i].life -= dt;
           if (this.beams[i].life <= 0) this.beams.splice(i, 1);
+        }
+
+        for (let i = this.impacts.length - 1; i >= 0; i--) {
+          this.impacts[i].life -= dt;
+          if (this.impacts[i].life <= 0) this.impacts.splice(i, 1);
         }
 
         if (this.hitstop > 0) {
@@ -1187,6 +1231,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
             this.flashAlpha = 0.25;
             this.flashColor = '#ffffff';
             this.spawnText(midX, midY - 35, 'BLADE CLASH!', '#ffcc00');
+            this.spawnImpact(midX, midY, 'clash', '#ffcc00');
             this.onEvent('PARRY', { x: midX, y: midY });
           }
         }
@@ -1204,7 +1249,8 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this.updateCoreTier();
 
         p.overdrive = Math.min(100, p.overdrive + (p.slashCharged ? 22 : 14));
-        this.hitstop = p.slashCharged ? 0.075 : 0.04;
+        this.hitstop = p.slashCharged ? 0.14 : 0.07;
+        this.spawnImpact(c.x, c.y, p.slashCharged ? 'smash' : 'hit', p.id === 1 ? '#00f0ff' : '#ff1e7a');
         this.shake = p.slashCharged ? 16 : 9;
         if (p.slashCharged) {
           this.flashAlpha = 0.22;
@@ -1222,7 +1268,8 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         defender.overdrive = Math.min(100, defender.overdrive + 35);
         this.stats.parries[defender.id - 1]++;
 
-        this.hitstop = 0.11;
+        this.hitstop = 0.18;
+        this.spawnImpact(defender.x, defender.y, 'parry', '#ffcc00');
         this.shake = 20;
         this.flashAlpha = 0.35;
         this.flashColor = '#ffcc00';
@@ -1249,7 +1296,8 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       triggerOverdrive(p, enemy) {
         p.overdrive = 0;
         p.invulnTimer = 0.35;
-        this.hitstop = 0.09;
+        this.hitstop = 0.16;
+        this.spawnImpact(p.x, p.y, 'od', p.id === 1 ? '#00f0ff' : '#ff1e7a');
         this.shake = 22;
         this.flashAlpha = 0.35;
         this.flashColor = p.id === 1 ? '#00f0ff' : '#ff1e7a';
@@ -1396,7 +1444,8 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this.stats.damageDealt[attacker.id - 1] += amount;
         const isKO = victim.hp <= 0;
 
-        this.hitstop = isKO ? 0.18 : 0.085;
+        this.hitstop = isKO ? 0.32 : 0.14;
+        this.spawnImpact(victim.x, victim.y, isKO ? 'ko' : 'damage', '#ff1e7a');
         this.shake = isKO ? 28 : 16;
         this.flashAlpha = isKO ? 0.55 : 0.28;
         this.flashColor = isKO ? '#ffffff' : '#ff1e7a';
@@ -1624,8 +1673,8 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
               reach: p.slashCharged ? 108 : 90,
               charged: p.slashCharged,
               color: p.id === 1 ? '#00f0ff' : '#ff1e7a',
-              life: 0.24,
-              maxLife: 0.24
+              life: 0.42,
+              maxLife: 0.42
             });
           }
         }
@@ -1684,10 +1733,10 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           tx = loser.x;
           ty = loser.y - 20;
           tZoom = 1.18;
-        } else if (sim.hitstop > 0.07) {
+        } else if (sim.hitstop > 0.02) {
           tx = c.x;
           ty = c.y;
-          tZoom = 1.08;
+          tZoom = 1.16;
         }
 
         const halfW = (ARENA.WIDTH * 0.5) / tZoom;
@@ -1715,7 +1764,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
 
         const ctx = this.ctx;
         ctx.save();
-        ctx.fillStyle = '#03050a';
+        ctx.fillStyle = '#101c3a';
         ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
         const scale = Math.min(this.canvas.width / ARENA.WIDTH, this.canvas.height / ARENA.HEIGHT);
@@ -1747,7 +1796,9 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this.drawCore(ctx, sim, false);
         this.drawFighters(ctx, sim, false);
         this.drawParticles(ctx);
+        this.drawImpacts(ctx, sim);
         this.drawTexts(ctx, sim);
+        this.drawSpeedLines(ctx, sim);
 
         // RGB Chromatic Aberration Ghost Pass
         if (this.chromatic > 0.5) {
@@ -1768,13 +1819,21 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           this.drawHUD(ctx, sim);
         }
 
+        // Cinematic letterbox while a duel is decided or an Overdrive beam burns
+        const letterbox = (sim.roundState === 'KO' || sim.beams.length > 0) ? 1 : 0;
+        if (letterbox) {
+          ctx.fillStyle = 'rgba(2, 4, 10, 0.88)';
+          ctx.fillRect(0, 0, ARENA.WIDTH, 30);
+          ctx.fillRect(0, ARENA.HEIGHT - 30, ARENA.WIDTH, 30);
+        }
+
         // Vignette & Hit Flash
         const vig = ctx.createRadialGradient(
           ARENA.WIDTH * 0.5, ARENA.HEIGHT * 0.5, this.safeRadius(ARENA.WIDTH * 0.34),
           ARENA.WIDTH * 0.5, ARENA.HEIGHT * 0.5, this.safeRadius(ARENA.WIDTH * 0.68)
         );
         vig.addColorStop(0, 'rgba(0,0,0,0)');
-        vig.addColorStop(1, 'rgba(2, 4, 10, 0.55)');
+        vig.addColorStop(1, 'rgba(2, 4, 10, 0.26)');
         ctx.fillStyle = vig;
         ctx.fillRect(0, 0, ARENA.WIDTH, ARENA.HEIGHT);
 
@@ -1791,14 +1850,14 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       drawBackground(ctx, sim) {
         const coreColor = sim.core.owner === 1 ? '#00f0ff' : sim.core.owner === 2 ? '#ff1e7a' : '#4a628a';
         const grad = ctx.createRadialGradient(ARENA.WIDTH * 0.5, 330, 30, ARENA.WIDTH * 0.5, 350, 680);
-        grad.addColorStop(0, '#101b34');
-        grad.addColorStop(0.55, '#070c18');
-        grad.addColorStop(1, '#03050a');
+        grad.addColorStop(0, '#2c4478');
+        grad.addColorStop(0.55, '#1a2c55');
+        grad.addColorStop(1, '#0e1a36');
         ctx.fillStyle = grad;
         ctx.fillRect(ARENA.LEFT_WALL, ARENA.CEILING, ARENA.RIGHT_WALL - ARENA.LEFT_WALL, ARENA.FLOOR - ARENA.CEILING);
 
         // Circuit Grid
-        ctx.strokeStyle = 'rgba(100, 185, 255, 0.045)';
+        ctx.strokeStyle = 'rgba(140, 205, 255, 0.09)';
         ctx.lineWidth = 1;
         for (let x = ARENA.LEFT_WALL; x <= ARENA.RIGHT_WALL; x += 52) {
           ctx.beginPath();
@@ -1843,7 +1902,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         ctx.strokeStyle = coreColor;
         ctx.shadowColor = coreColor;
         ctx.shadowBlur = 18;
-        ctx.globalAlpha = 0.16 + sim.core.tier * 0.03;
+        ctx.globalAlpha = 0.26 + sim.core.tier * 0.04;
         ctx.lineWidth = 11;
         ctx.beginPath();
         ctx.moveTo(445, ARENA.FLOOR);
@@ -1885,9 +1944,9 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         // Perspective Cyber-Dojo Floor
         const floorH = 62;
         const floorGrad = ctx.createLinearGradient(0, ARENA.FLOOR, 0, ARENA.FLOOR + floorH);
-        floorGrad.addColorStop(0, '#142038');
-        floorGrad.addColorStop(0.35, '#0a1020');
-        floorGrad.addColorStop(1, '#03050a');
+        floorGrad.addColorStop(0, '#263a68');
+        floorGrad.addColorStop(0.35, '#182a52');
+        floorGrad.addColorStop(1, '#0e1a36');
         ctx.fillStyle = floorGrad;
         ctx.fillRect(ARENA.LEFT_WALL, ARENA.FLOOR, ARENA.RIGHT_WALL - ARENA.LEFT_WALL, floorH);
 
@@ -2410,17 +2469,72 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         }
       }
 
+      drawImpacts(ctx, sim) {
+        for (const im of sim.impacts || []) {
+          const t = 1 - Math.max(0, im.life / im.maxLife); // 0 -> 1
+          const alpha = Math.max(0, 1 - t);
+          const spikes = im.kind === 'parry' ? 12 : im.kind === 'ko' ? 16 : 10;
+          const len = (im.kind === 'ko' ? 120 : im.kind === 'smash' ? 95 : 65) * (0.35 + t * 0.85);
+          ctx.save();
+          ctx.translate(im.x, im.y);
+          ctx.rotate(im.seed + t * 0.7);
+          ctx.strokeStyle = im.color;
+          ctx.shadowColor = im.color;
+          ctx.shadowBlur = 16;
+          ctx.globalAlpha = alpha;
+          ctx.lineWidth = 3.5 * (1 - t) + 1;
+          ctx.beginPath();
+          for (let s = 0; s < spikes; s++) {
+            const a = (s / spikes) * Math.PI * 2;
+            const inner = len * 0.25;
+            ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+            ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+          }
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, this.safeRadius(8 + t * (im.kind === 'ko' ? 90 : 52)), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      drawSpeedLines(ctx, sim) {
+        const intensity = Math.max(sim.hitstop > 0.02 ? 1 : 0, sim.core.tier >= 4 ? 0.55 : 0);
+        if (intensity <= 0) return;
+        const cx = ARENA.WIDTH * 0.5, cy = ARENA.HEIGHT * 0.46;
+        ctx.save();
+        ctx.strokeStyle = '#ffffff';
+        ctx.globalAlpha = 0.16 * intensity;
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 26; i++) {
+          const a = (i / 26) * Math.PI * 2 + (i % 3) * 0.13;
+          const r1 = 300 + ((i * 67) % 90);
+          const r2 = r1 + 46 + ((i * 37) % 60);
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1 * 0.72);
+          ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2 * 0.72);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       drawTexts(ctx, sim) {
         for (const ft of sim.floatingTexts) {
           const alpha = Math.min(1, (ft.life / ft.maxLife) * 1.6);
+          const age = 1 - ft.life / ft.maxLife;
+          const pop = age < 0.16 ? 0.45 + (age / 0.16) * 0.72 : 1.17 - Math.min(0.25, (age - 0.16) * 0.3);
           ctx.save();
+          ctx.translate(ft.x, ft.y);
+          ctx.scale(pop, pop);
           ctx.font = '900 19px Orbitron, Noto Sans JP, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillStyle = ft.color;
           ctx.shadowColor = '#000000';
           ctx.shadowBlur = 10;
           ctx.globalAlpha = alpha;
-          ctx.fillText(ft.text, ft.x, ft.y);
+          ctx.fillText(ft.text, 0, 0);
           ctx.restore();
         }
       }
@@ -2635,6 +2749,11 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
 
       const sim = new GameSim({
         onEvent: (type, data) => {
+          if (navigator.vibrate) {
+            if (type === 'DAMAGE') navigator.vibrate(data && data.ko ? [60, 40, 90] : 35);
+            else if (type === 'PARRY') navigator.vibrate(25);
+            else if (type === 'CORE_HIT' && data && data.charged) navigator.vibrate(20);
+          }
           if (netRole === 'host' && netClient && sim.mode === 'NET') {
             netClient.send({ type: 'fx', event: type, data });
           }
@@ -2646,8 +2765,8 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
               break;
             case 'CORE_HIT':
               sound.playCoreHit(data.tier, data.charged);
-              renderer.spawnSparks(data.x, data.y, data.player === 1 ? '#00f0ff' : '#ff1e7a', 26, 480);
-              renderer.spawnShockwave(data.x, data.y, '#ffffff', 105, 4);
+              renderer.spawnSparks(data.x, data.y, data.player === 1 ? '#00f0ff' : '#ff1e7a', data.charged ? 44 : 26, data.charged ? 620 : 480);
+              renderer.spawnShockwave(data.x, data.y, '#ffffff', data.charged ? 150 : 105, 4);
               if (data.charged || data.tier >= 3) renderer.triggerChromatic(7 + data.tier * 2);
               break;
             case 'PARRY':
@@ -2742,6 +2861,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         s.beams = JSON.parse(JSON.stringify(sim.beams));
         s.floatingTexts = JSON.parse(JSON.stringify(sim.floatingTexts));
         s.shake = sim.shake; s.flashAlpha = sim.flashAlpha; s.flashColor = sim.flashColor; s.hitstop = sim.hitstop;
+        s.impacts = JSON.parse(JSON.stringify(sim.impacts));
         netClient.send({ type: 'state', state: s, p1Input: lastP1Input });
       }
 
@@ -2948,6 +3068,11 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         showToast('オンライン接続を終了しました');
       });
 
+      bindInstant(document.getElementById('btn-touch'), () => {
+        touchLayer.classList.toggle('active');
+        showToast(touchLayer.classList.contains('active') ? 'タッチボタンを表示しました' : 'タッチボタンを隠しました');
+      });
+
       bindInstant(document.getElementById('btn-sound'), () => {
         const muted = sound.toggleMute();
         document.getElementById('btn-sound').textContent = muted ? '🔇 MUTED' : '🔊 SFX ON';
@@ -3014,45 +3139,25 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         };
       }
 
-      // Touch Joystick & Buttons
-      const joyBase = document.getElementById('joy-base');
-      const joyKnob = document.getElementById('joy-knob');
-
-      function updateJoy(e) {
-        e.preventDefault();
-        const t = e.touches[0];
-        if (!t) return;
-        const r = joyBase.getBoundingClientRect();
-        const dx = t.clientX - (r.left + r.width * 0.5);
-        const dy = t.clientY - (r.top + r.height * 0.5);
-        const dist = Math.min(40, Math.hypot(dx, dy));
-        const ang = Math.atan2(dy, dx);
-        joyKnob.style.transform = `translate(${Math.cos(ang) * dist}px, ${Math.sin(ang) * dist}px)`;
-        touchState.left = dx < -15;
-        touchState.right = dx > 15;
-        touchState.up = dy < -18;
-        touchState.down = dy > 18;
-      }
-
-      function resetJoy() {
-        joyKnob.style.transform = 'translate(0px, 0px)';
-        touchState.left = touchState.right = touchState.up = touchState.down = false;
-      }
-
-      joyBase.addEventListener('touchstart', updateJoy, { passive: false });
-      joyBase.addEventListener('touchmove', updateJoy, { passive: false });
-      joyBase.addEventListener('touchend', resetJoy);
-      joyBase.addEventListener('touchcancel', resetJoy);
-
-      document.querySelectorAll('.t-act').forEach((btn) => {
+      // Touch buttons (pointer events: true multi-touch, one finger per button)
+      document.querySelectorAll('#touch-layer [data-act]').forEach((btn) => {
         const act = btn.dataset.act;
-        btn.addEventListener('touchstart', (e) => {
+        const on = (e) => {
           e.preventDefault();
+          try { btn.setPointerCapture(e.pointerId); } catch (err) {}
           touchState[act] = true;
-        }, { passive: false });
-        btn.addEventListener('touchend', () => {
+          btn.classList.add('on');
+          sound.unlock();
+        };
+        const off = (e) => {
           touchState[act] = false;
-        });
+          btn.classList.remove('on');
+        };
+        btn.addEventListener('pointerdown', on);
+        btn.addEventListener('pointerup', off);
+        btn.addEventListener('pointercancel', off);
+        btn.addEventListener('lostpointercapture', off);
+        btn.addEventListener('contextmenu', (e) => e.preventDefault());
       });
 
       // Resilient 60Hz Fixed-Timestep Simulation + Render Loop
