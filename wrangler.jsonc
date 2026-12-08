@@ -1,0 +1,14 @@
+{
+  // VORTEX DUEL — Worker (game + online room relay) with a custom domain.
+  // public/index.html is served as a static asset; worker.js handles /ws.
+  "name": "vortexduel",
+  "main": "worker.js",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "assets": { "binding": "ASSETS", "directory": "./public" },
+  "durable_objects": {
+    "bindings": [{ "class_name": "DuelRoom", "name": "DUEL_ROOMS" }]
+  },
+  "migrations": [{ "new_sqlite_classes": ["DuelRoom"], "tag": "v1" }],
+  "routes": [{ "pattern": "vortexduel.mct-official.com", "custom_domain": true }]
+}
