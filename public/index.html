@@ -535,6 +535,12 @@
     .stick-hint { position: absolute; left: calc(16px + env(safe-area-inset-left)); bottom: calc(20px + env(safe-area-inset-bottom)); font-family: 'Noto Sans JP', sans-serif; font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.5); pointer-events: none; }
     #btn-jump { position: absolute; left: calc(46% - 108px); bottom: calc(120px + env(safe-area-inset-bottom)); pointer-events: auto; z-index: 3; margin-bottom: 0; }
     @media (max-height: 500px) and (pointer: coarse) { #btn-jump { bottom: calc(84px + env(safe-area-inset-bottom)); } }
+
+    /* ===== ROUND 7: perf on touch devices ===== */
+    @media (pointer: coarse) {
+      .util-btn, .overlay, .modal-wrap { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+      .overlay { background: radial-gradient(circle at center, rgba(16, 26, 52, 0.55) 0%, rgba(8, 14, 30, 0.88) 100%); }
+    }
   </style>
 </head>
 <body>
@@ -1610,8 +1616,15 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this.chromatic = 0;
         this.cam = { x: ARENA.WIDTH * 0.5, y: ARENA.HEIGHT * 0.5, zoom: 1.0 };
         this.lastFrame = -1;
+        this.lowFx = !!((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || Math.min(window.screen.width || 9999, window.screen.height || 9999) < 500);
+        this.renderScale = this.lowFx ? 0.8 : 1;
+        this.frameEma = 16;
+        this.frameCount = 0;
+        this._bgGrad = null;
+        this._vigGrad = null;
+        this._floorGrad = null;
 
-        for (let i = 0; i < 40; i++) {
+        for (let i = 0; i < (this.lowFx ? 16 : 40); i++) {
           this.embers.push({
             x: ARENA.LEFT_WALL + Math.random() * (ARENA.RIGHT_WALL - ARENA.LEFT_WALL),
             y: ARENA.CEILING + Math.random() * (ARENA.FLOOR - ARENA.CEILING),
@@ -1644,6 +1657,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       }
 
       spawnSparks(x, y, color, count = 24, speed = 440) {
+        if (this.lowFx) count = Math.max(6, Math.round(count * 0.55));
         for (let i = 0; i < count; i++) {
           const ang = Math.random() * Math.PI * 2;
           const spd = (0.25 + Math.random() * 0.85) * speed;
@@ -1799,7 +1813,15 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       render(sim, dt) {
         this.updateFX(sim, dt);
 
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        // Adaptive resolution: if frames run long, render fewer pixels
+        // (the single biggest mobile win); recover when there is headroom.
+        this.frameEma = this.frameEma * 0.95 + (dt * 1000) * 0.05;
+        if (++this.frameCount >= 90) {
+          this.frameCount = 0;
+          if (this.frameEma > 20 && this.renderScale > 0.55) this.renderScale = Math.max(0.55, this.renderScale - 0.15);
+          else if (this.frameEma < 11.5 && this.renderScale < 1) this.renderScale = Math.min(1, this.renderScale + 0.1);
+        }
+        const dpr = Math.min(window.devicePixelRatio || 1, 2) * this.renderScale;
         const rect = this.canvas.getBoundingClientRect();
         const targetW = Math.max(300, Math.floor(rect.width * dpr));
         const targetH = Math.max(200, Math.floor(rect.height * dpr));
@@ -1847,7 +1869,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this.drawSpeedLines(ctx, sim);
 
         // RGB Chromatic Aberration Ghost Pass
-        if (this.chromatic > 0.5) {
+        if (this.chromatic > 0.5 && !this.lowFx) {
           const shift = this.chromatic * 0.85;
           ctx.save();
           ctx.globalCompositeOperation = 'screen';
@@ -1874,12 +1896,15 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         }
 
         // Vignette & Hit Flash
-        const vig = ctx.createRadialGradient(
-          ARENA.WIDTH * 0.5, ARENA.HEIGHT * 0.5, this.safeRadius(ARENA.WIDTH * 0.34),
-          ARENA.WIDTH * 0.5, ARENA.HEIGHT * 0.5, this.safeRadius(ARENA.WIDTH * 0.68)
-        );
-        vig.addColorStop(0, 'rgba(0,0,0,0)');
-        vig.addColorStop(1, 'rgba(2, 4, 10, 0.26)');
+        if (!this._vigGrad) {
+          this._vigGrad = ctx.createRadialGradient(
+            ARENA.WIDTH * 0.5, ARENA.HEIGHT * 0.5, this.safeRadius(ARENA.WIDTH * 0.34),
+            ARENA.WIDTH * 0.5, ARENA.HEIGHT * 0.5, this.safeRadius(ARENA.WIDTH * 0.68)
+          );
+          this._vigGrad.addColorStop(0, 'rgba(0,0,0,0)');
+          this._vigGrad.addColorStop(1, 'rgba(2, 4, 10, 0.26)');
+        }
+        const vig = this._vigGrad;
         ctx.fillStyle = vig;
         ctx.fillRect(0, 0, ARENA.WIDTH, ARENA.HEIGHT);
 
@@ -1895,10 +1920,13 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
 
       drawBackground(ctx, sim) {
         const coreColor = sim.core.owner === 1 ? '#00f0ff' : sim.core.owner === 2 ? '#ff1e7a' : '#4a628a';
-        const grad = ctx.createRadialGradient(ARENA.WIDTH * 0.5, 330, 30, ARENA.WIDTH * 0.5, 350, 680);
-        grad.addColorStop(0, '#2c4478');
-        grad.addColorStop(0.55, '#1a2c55');
-        grad.addColorStop(1, '#0e1a36');
+        if (!this._bgGrad) {
+          this._bgGrad = ctx.createRadialGradient(ARENA.WIDTH * 0.5, 330, 30, ARENA.WIDTH * 0.5, 350, 680);
+          this._bgGrad.addColorStop(0, '#2c4478');
+          this._bgGrad.addColorStop(0.55, '#1a2c55');
+          this._bgGrad.addColorStop(1, '#0e1a36');
+        }
+        const grad = this._bgGrad;
         ctx.fillStyle = grad;
         ctx.fillRect(ARENA.LEFT_WALL, ARENA.CEILING, ARENA.RIGHT_WALL - ARENA.LEFT_WALL, ARENA.FLOOR - ARENA.CEILING);
 
@@ -1947,7 +1975,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         ctx.save();
         ctx.strokeStyle = coreColor;
         ctx.shadowColor = coreColor;
-        ctx.shadowBlur = 18;
+        ctx.shadowBlur = this.lowFx ? 0 : (18);
         ctx.globalAlpha = 0.26 + sim.core.tier * 0.04;
         ctx.lineWidth = 11;
         ctx.beginPath();
@@ -1989,10 +2017,13 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
 
         // Perspective Cyber-Dojo Floor
         const floorH = 62;
-        const floorGrad = ctx.createLinearGradient(0, ARENA.FLOOR, 0, ARENA.FLOOR + floorH);
-        floorGrad.addColorStop(0, '#263a68');
-        floorGrad.addColorStop(0.35, '#182a52');
-        floorGrad.addColorStop(1, '#0e1a36');
+        if (!this._floorGrad) {
+          this._floorGrad = ctx.createLinearGradient(0, ARENA.FLOOR, 0, ARENA.FLOOR + floorH);
+          this._floorGrad.addColorStop(0, '#263a68');
+          this._floorGrad.addColorStop(0.35, '#182a52');
+          this._floorGrad.addColorStop(1, '#0e1a36');
+        }
+        const floorGrad = this._floorGrad;
         ctx.fillStyle = floorGrad;
         ctx.fillRect(ARENA.LEFT_WALL, ARENA.FLOOR, ARENA.RIGHT_WALL - ARENA.LEFT_WALL, floorH);
 
@@ -2029,7 +2060,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         ctx.save();
         ctx.strokeStyle = '#38bdf8';
         ctx.shadowColor = '#00f0ff';
-        ctx.shadowBlur = 12;
+        ctx.shadowBlur = this.lowFx ? 0 : (12);
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(ARENA.LEFT_WALL, ARENA.FLOOR);
@@ -2049,7 +2080,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
 
           ctx.strokeStyle = col;
           ctx.shadowColor = col;
-          ctx.shadowBlur = 10;
+          ctx.shadowBlur = this.lowFx ? 0 : (10);
           ctx.lineWidth = 3;
           ctx.beginPath();
           ctx.moveTo(plat.x + 10, plat.y);
@@ -2079,7 +2110,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
 
         ctx.fillStyle = odReady && frame % 10 < 5 ? '#ffcc00' : color;
         ctx.shadowColor = odReady ? '#ffcc00' : color;
-        ctx.shadowBlur = odReady ? 20 : 12;
+        ctx.shadowBlur = this.lowFx ? 0 : (odReady ? 20 : 12);
         ctx.fillRect(stripX, stripY, 6, activeH);
         ctx.restore();
       }
@@ -2143,7 +2174,8 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         const pal = c.owner === 0 ? palettes[0] : (palettes[c.tier] || palettes[1]);
 
         if (!ghostPass && c.trail.length > 1) {
-          for (let i = c.trail.length - 1; i >= 1; i--) {
+          const trailStep = this.lowFx ? 2 : 1;
+          for (let i = c.trail.length - 1; i >= 1; i -= trailStep) {
             const curr = c.trail[i];
             const prev = c.trail[i - 1];
             const ratio = 1 - i / c.trail.length;
@@ -2175,7 +2207,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
 
         ctx.strokeStyle = pal.ring;
         ctx.shadowColor = pal.glow;
-        ctx.shadowBlur = 18 + c.tier * 5;
+        ctx.shadowBlur = this.lowFx ? 0 : (18 + c.tier * 5);
         ctx.lineWidth = 2.2;
 
         ctx.save();
@@ -2248,7 +2280,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
               const ratio = 1 - n / nodes.length;
               ctx.strokeStyle = n % 2 === 0 ? primary : secondary;
               ctx.shadowColor = primary;
-              ctx.shadowBlur = 10;
+              ctx.shadowBlur = this.lowFx ? 0 : (10);
               ctx.lineWidth = 7.5 * ratio + 1.5;
               ctx.beginPath();
               ctx.moveTo(nodes[n].x, nodes[n].y);
@@ -2287,7 +2319,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
             ctx.rotate(sim.frame * 0.09);
             ctx.strokeStyle = ringCol;
             ctx.shadowColor = ringCol;
-            ctx.shadowBlur = 14;
+            ctx.shadowBlur = this.lowFx ? 0 : (14);
             ctx.lineWidth = 2.2;
             const r = this.safeRadius(34 + Math.sin(sim.frame * 0.4) * 2);
             ctx.beginPath();
@@ -2316,7 +2348,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
             ctx.fillStyle = 'rgba(255, 204, 0, 0.16)';
             ctx.strokeStyle = '#ffcc00';
             ctx.shadowColor = '#ffcc00';
-            ctx.shadowBlur = 22;
+            ctx.shadowBlur = this.lowFx ? 0 : (22);
             ctx.lineWidth = 3;
             ctx.beginPath();
             for (let s = 0; s < 6; s++) {
@@ -2336,7 +2368,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           ctx.save();
           ctx.rotate((p.vx / CFG.MOVE_SPEED) * 0.14);
           ctx.scale(p.facing, 1);
-          ctx.shadowBlur = 14;
+          ctx.shadowBlur = this.lowFx ? 0 : (14);
           ctx.shadowColor = primary;
 
           ctx.fillStyle = p.hitstunTimer > 0 ? '#ffffff' : armorDark;
@@ -2405,7 +2437,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
             ctx.rotate(p.slashAngle);
             ctx.strokeStyle = p.slashCharged ? '#ffcc00' : primary;
             ctx.shadowColor = p.slashCharged ? '#ffcc00' : primary;
-            ctx.shadowBlur = 24;
+            ctx.shadowBlur = this.lowFx ? 0 : (24);
             ctx.lineWidth = p.slashCharged ? 11 : 7;
             ctx.beginPath();
             ctx.arc(12, 0, this.safeRadius(reach - 12), -1.12, 1.12);
@@ -2471,7 +2503,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           ctx.save();
           ctx.strokeStyle = b.color;
           ctx.shadowColor = b.color;
-          ctx.shadowBlur = 28;
+          ctx.shadowBlur = this.lowFx ? 0 : (28);
           ctx.globalAlpha = alpha;
           ctx.lineWidth = 28 * alpha;
           ctx.beginPath();
@@ -2492,7 +2524,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           ctx.save();
           ctx.strokeStyle = sw.color;
           ctx.shadowColor = sw.color;
-          ctx.shadowBlur = 14;
+          ctx.shadowBlur = this.lowFx ? 0 : (14);
           ctx.globalAlpha = alpha;
           ctx.lineWidth = sw.lineWidth * alpha + 1;
           ctx.beginPath();
@@ -2526,7 +2558,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           ctx.rotate(im.seed + t * 0.7);
           ctx.strokeStyle = im.color;
           ctx.shadowColor = im.color;
-          ctx.shadowBlur = 16;
+          ctx.shadowBlur = this.lowFx ? 0 : (16);
           ctx.globalAlpha = alpha;
           ctx.lineWidth = 3.5 * (1 - t) + 1;
           ctx.beginPath();
@@ -2547,6 +2579,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       }
 
       drawSpeedLines(ctx, sim) {
+        if (this.lowFx && sim.hitstop <= 0.02) return;
         const intensity = Math.max(sim.hitstop > 0.02 ? 1 : 0, sim.core.tier >= 4 ? 0.55 : 0);
         if (intensity <= 0) return;
         const cx = ARENA.WIDTH * 0.5, cy = ARENA.HEIGHT * 0.46;
@@ -2578,7 +2611,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           ctx.textAlign = 'center';
           ctx.fillStyle = ft.color;
           ctx.shadowColor = '#000000';
-          ctx.shadowBlur = 10;
+          ctx.shadowBlur = this.lowFx ? 0 : (10);
           ctx.globalAlpha = alpha;
           ctx.fillText(ft.text, 0, 0);
           ctx.restore();
@@ -2599,7 +2632,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         const speedCol = sim.core.tier >= 4 ? '#ffcc00' : sim.core.tier === 3 ? '#ff1e7a' : sim.core.tier === 2 ? '#00f0ff' : '#ffffff';
         ctx.fillStyle = speedCol;
         ctx.shadowColor = speedCol;
-        ctx.shadowBlur = sim.core.tier >= 2 ? 12 : 0;
+        ctx.shadowBlur = this.lowFx ? 0 : (sim.core.tier >= 2 ? 12 : 0);
         ctx.font = '900 21px Orbitron, sans-serif';
         ctx.fillText(`${kmh} KM/H`, ARENA.WIDTH * 0.5, 48);
         ctx.restore();
@@ -2686,7 +2719,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         const odReady = p.overdrive >= 100;
         ctx.fillStyle = odReady ? (frame % 8 < 4 ? '#ffcc00' : '#ffffff') : '#a855f7';
         ctx.shadowColor = odReady ? '#ffcc00' : '#a855f7';
-        ctx.shadowBlur = odReady ? 12 : 0;
+        ctx.shadowBlur = this.lowFx ? 0 : (odReady ? 12 : 0);
         ctx.fillRect(flip ? odX + odW * (1 - odRatio) : odX, y + 22, odW * odRatio, 7);
 
         if (odReady) {
