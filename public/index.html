@@ -526,6 +526,15 @@
     @media (max-height: 500px) and (pointer: coarse) {
       .t-move.jump { margin-bottom: 38px; }
     }
+
+    /* ===== ROUND 5: floating stick + flick ===== */
+    .stick-zone { position: absolute; left: 0; bottom: 0; width: 48%; height: 68%; pointer-events: auto; touch-action: none; }
+    .stick-base { position: absolute; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; background: rgba(30, 48, 92, 0.4); border: 2px solid rgba(255,255,255,0.35); opacity: 0; transition: opacity .15s ease; pointer-events: none; }
+    .stick-base.show { opacity: 1; }
+    .stick-knob { position: absolute; top: 50%; left: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: rgba(0, 240, 255, 0.4); border: 2px solid var(--cyan); box-shadow: 0 0 16px var(--cyan-glow); pointer-events: none; }
+    .stick-hint { position: absolute; left: calc(16px + env(safe-area-inset-left)); bottom: calc(20px + env(safe-area-inset-bottom)); font-family: 'Noto Sans JP', sans-serif; font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.5); pointer-events: none; }
+    #btn-jump { position: absolute; left: calc(46% - 108px); bottom: calc(120px + env(safe-area-inset-bottom)); pointer-events: auto; z-index: 3; margin-bottom: 0; }
+    @media (max-height: 500px) and (pointer: coarse) { #btn-jump { bottom: calc(84px + env(safe-area-inset-bottom)); } }
   </style>
 </head>
 <body>
@@ -670,12 +679,13 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
     <!-- Mobile Touch Overlay -->
     <div id="touch-layer">
       <div id="rotate-hint">📱 横向きにするともっと戦いやすいです</div>
-      <div class="touch-cluster left-cluster">
-        <button class="t-move" data-act="left" aria-label="左へ移動">◀</button>
-        <button class="t-move small" data-act="down" aria-label="下">▼</button>
-        <button class="t-move" data-act="right" aria-label="右へ移動">▶</button>
-        <button class="t-move jump" data-act="up" aria-label="ジャンプ">JUMP</button>
+      <div class="stick-zone" id="stick-zone">
+        <div class="stick-base" id="stick-base">
+          <div class="stick-knob" id="stick-knob"></div>
+        </div>
+        <div class="stick-hint" id="stick-hint">◀ スティック（はじくとダッシュ）</div>
       </div>
+      <button class="t-move jump" id="btn-jump" data-act="up" aria-label="ジャンプ">JUMP</button>
       <div class="act-grid v2">
         <button class="t-act big" data-act="slash" style="border-color:var(--cyan);">斬<br>SLASH</button>
         <button class="t-act" data-act="parry" style="border-color:var(--gold);">PARRY</button>
@@ -2876,7 +2886,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       };
 
       const keys = {};
-      const touchState = { left: false, right: false, up: false, down: false, slash: false, parry: false, dash: false, overdrive: false };
+      const touchState = { left: false, right: false, up: false, down: false, slash: false, parry: false, dash: false, overdrive: false, flick: null, jumpPulseUntil: 0 };
 
       // ---- Online helpers ----
       function applyRemoteFx(type, data) {
@@ -3168,16 +3178,18 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       });
 
       function readP1() {
+        const nowMs = performance.now();
+        const flick = (touchState.flick && nowMs < touchState.flick.until) ? touchState.flick : null;
         const slash = !!(keys['KeyJ'] || keys['KeyZ'] || touchState.slash);
         const parry = !!(keys['KeyK'] || keys['KeyX'] || touchState.parry);
         return {
-          left: !!(keys['KeyA'] || touchState.left),
-          right: !!(keys['KeyD'] || touchState.right),
-          up: !!(keys['KeyW'] || touchState.up),
-          down: !!(keys['KeyS'] || touchState.down),
+          left: !!(keys['KeyA'] || touchState.left || (flick && flick.x < -0.35)),
+          right: !!(keys['KeyD'] || touchState.right || (flick && flick.x > 0.35)),
+          up: !!(keys['KeyW'] || touchState.up || nowMs < (touchState.jumpPulseUntil || 0) || (flick && flick.y < -0.35)),
+          down: !!(keys['KeyS'] || touchState.down || (flick && flick.y > 0.35)),
           slash,
           parry,
-          dash: !!(keys['KeyL'] || keys['KeyC'] || keys['ShiftLeft'] || touchState.dash),
+          dash: !!(keys['KeyL'] || keys['KeyC'] || keys['ShiftLeft'] || touchState.dash || !!flick),
           overdrive: !!(keys['KeyU'] || keys['KeyV'] || touchState.overdrive)
         };
       }
@@ -3219,48 +3231,116 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         btn.addEventListener('contextmenu', (e) => e.preventDefault());
       });
 
-      // Touch move cluster (left hand): the finger can SLIDE between buttons
-      // (e.g. ◀ -> ▶ to reverse direction) without lifting, like a real pad.
-      const moveBtns = [...document.querySelectorAll('#touch-layer .t-move')];
-      const movePtrs = new Map();
-      function recomputeMove() {
-        const acts = new Set(movePtrs.values());
-        touchState.left = acts.has('left');
-        touchState.right = acts.has('right');
-        touchState.down = acts.has('down');
-        touchState.up = acts.has('up');
-        moveBtns.forEach((b) => b.classList.toggle('on', acts.has(b.dataset.act)));
-      }
-      function actAt(x, y) {
-        for (const b of moveBtns) {
-          const r = b.getBoundingClientRect();
-          if (x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 8 && y <= r.bottom + 8) return b.dataset.act;
-        }
-        return null;
-      }
-      moveBtns.forEach((btn) => {
-        btn.addEventListener('pointerdown', (e) => {
+      // JUMP button next to the stick (also reachable while steering)
+      const jumpBtn = document.getElementById('btn-jump');
+      if (jumpBtn) {
+        const on = (e) => {
           e.preventDefault();
-          try { btn.setPointerCapture(e.pointerId); } catch (err) {}
-          movePtrs.set(e.pointerId, btn.dataset.act);
-          recomputeMove();
+          try { jumpBtn.setPointerCapture(e.pointerId); } catch (err) {}
+          touchState.up = true;
+          jumpBtn.classList.add('on');
           sound.unlock();
           if (navigator.vibrate) navigator.vibrate(6);
-        });
-        btn.addEventListener('pointermove', (e) => {
-          if (!movePtrs.has(e.pointerId)) return;
-          const a = actAt(e.clientX, e.clientY);
-          if (a && a !== movePtrs.get(e.pointerId)) {
-            movePtrs.set(e.pointerId, a);
-            recomputeMove();
+        };
+        const off = () => { touchState.up = false; jumpBtn.classList.remove('on'); };
+        jumpBtn.addEventListener('pointerdown', on);
+        jumpBtn.addEventListener('pointerup', off);
+        jumpBtn.addEventListener('pointercancel', off);
+        jumpBtn.addEventListener('lostpointercapture', off);
+        jumpBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+      }
+
+      // Floating virtual stick: spawns where the left thumb lands.
+      // - Push: move (left / right / down to drop through platforms)
+      // - Fast flick: DASH in the flick direction (up-flick = JUMP)
+      const stickZone = document.getElementById('stick-zone');
+      const stickBase = document.getElementById('stick-base');
+      const stickKnob = document.getElementById('stick-knob');
+      const stickHint = document.getElementById('stick-hint');
+      const STICK_R = 48; // knob travel radius in px
+      let stickPtr = null;
+      let stickOX = 0, stickOY = 0;
+      let stickSamples = []; // {t, x, y} raw knob offsets for flick velocity
+      let lastFlickAt = 0;
+
+      function stickRelease() {
+        stickPtr = null;
+        stickSamples = [];
+        touchState.left = touchState.right = touchState.down = false;
+        if (stickKnob) stickKnob.style.transform = 'translate(0px, 0px)';
+        if (stickBase) stickBase.classList.remove('show');
+      }
+
+      function stickUpdate(e) {
+        const now = performance.now();
+        let dx = e.clientX - stickOX;
+        let dy = e.clientY - stickOY;
+        const dist = Math.hypot(dx, dy);
+        const clamped = Math.min(dist, STICK_R);
+        const ang = Math.atan2(dy, dx);
+        const cx = dist > 0 ? Math.cos(ang) * clamped : 0;
+        const cy = dist > 0 ? Math.sin(ang) * clamped : 0;
+        if (stickKnob) stickKnob.style.transform = `translate(${cx}px, ${cy}px)`;
+
+        const nx = dist > 0 ? (cx / STICK_R) : 0;
+        const ny = dist > 0 ? (cy / STICK_R) : 0;
+        touchState.left = nx < -0.32;
+        touchState.right = nx > 0.32;
+        touchState.down = ny > 0.55;
+
+        // Flick detection: knob moving fast while pushed out
+        stickSamples.push({ t: now, x: dx, y: dy });
+        while (stickSamples.length > 2 && now - stickSamples[0].t > 110) stickSamples.shift();
+        if (stickSamples.length >= 2 && now - lastFlickAt > 260) {
+          const s0 = stickSamples[0];
+          const dtMs = Math.max(1, now - s0.t);
+          const vx = (dx - s0.x) / dtMs; // px per ms
+          const vy = (dy - s0.y) / dtMs;
+          const speed = Math.hypot(vx, vy);
+          if (speed > 1.35 && dist > 24) {
+            const fx = dx / (dist || 1);
+            const fy = dy / (dist || 1);
+            lastFlickAt = now;
+            stickSamples = [];
+            if (fy < -0.72 && Math.abs(fx) < 0.55) {
+              // clean up-flick: jump instead of dash
+              touchState.jumpPulseUntil = now + 90;
+            } else {
+              touchState.flick = { x: fx, y: fy, until: now + 90 };
+            }
+            if (navigator.vibrate) navigator.vibrate(10);
           }
+        }
+      }
+
+      if (stickZone) {
+        stickZone.addEventListener('pointerdown', (e) => {
+          if (stickPtr !== null) return;
+          e.preventDefault();
+          stickPtr = e.pointerId;
+          try { stickZone.setPointerCapture(e.pointerId); } catch (err) {}
+          stickOX = e.clientX;
+          stickOY = e.clientY;
+          stickSamples = [{ t: performance.now(), x: 0, y: 0 }];
+          if (stickBase) {
+            const zr = stickZone.getBoundingClientRect();
+            stickBase.style.left = (e.clientX - zr.left) + 'px';
+            stickBase.style.top = (e.clientY - zr.top) + 'px';
+            stickBase.classList.add('show');
+          }
+          if (stickHint) stickHint.style.opacity = '0';
+          sound.unlock();
+          stickUpdate(e);
         });
-        const off = (e) => { movePtrs.delete(e.pointerId); recomputeMove(); };
-        btn.addEventListener('pointerup', off);
-        btn.addEventListener('pointercancel', off);
-        btn.addEventListener('lostpointercapture', off);
-        btn.addEventListener('contextmenu', (e) => e.preventDefault());
-      });
+        stickZone.addEventListener('pointermove', (e) => {
+          if (e.pointerId === stickPtr) stickUpdate(e);
+        });
+        const endStick = (e) => { if (e.pointerId === stickPtr) stickRelease(); };
+        stickZone.addEventListener('pointerup', endStick);
+        stickZone.addEventListener('pointercancel', endStick);
+        stickZone.addEventListener('lostpointercapture', endStick);
+        stickZone.addEventListener('contextmenu', (e) => e.preventDefault());
+      }
 
       // Resilient 60Hz Fixed-Timestep Simulation + Render Loop
       let lastTime = performance.now();
