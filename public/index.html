@@ -683,13 +683,11 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         <div class="stick-base" id="stick-base">
           <div class="stick-knob" id="stick-knob"></div>
         </div>
-        <div class="stick-hint" id="stick-hint">◀ スティック（はじくとダッシュ）</div>
+        <div class="stick-hint" id="stick-hint">スティック：倒して移動／斜め上でジャンプ／はじいてダッシュ</div>
       </div>
-      <button class="t-move jump" id="btn-jump" data-act="up" aria-label="ジャンプ">JUMP</button>
       <div class="act-grid v2">
         <button class="t-act big" data-act="slash" style="border-color:var(--cyan);">斬<br>SLASH</button>
         <button class="t-act" data-act="parry" style="border-color:var(--gold);">PARRY</button>
-        <button class="t-act" data-act="dash">DASH</button>
         <button class="t-act" data-act="overdrive" style="border-color:var(--magenta);">OD ULT</button>
       </div>
     </div>
@@ -3231,25 +3229,6 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         btn.addEventListener('contextmenu', (e) => e.preventDefault());
       });
 
-      // JUMP button next to the stick (also reachable while steering)
-      const jumpBtn = document.getElementById('btn-jump');
-      if (jumpBtn) {
-        const on = (e) => {
-          e.preventDefault();
-          try { jumpBtn.setPointerCapture(e.pointerId); } catch (err) {}
-          touchState.up = true;
-          jumpBtn.classList.add('on');
-          sound.unlock();
-          if (navigator.vibrate) navigator.vibrate(6);
-        };
-        const off = () => { touchState.up = false; jumpBtn.classList.remove('on'); };
-        jumpBtn.addEventListener('pointerdown', on);
-        jumpBtn.addEventListener('pointerup', off);
-        jumpBtn.addEventListener('pointercancel', off);
-        jumpBtn.addEventListener('lostpointercapture', off);
-        jumpBtn.addEventListener('contextmenu', (e) => e.preventDefault());
-      }
-
       // Floating virtual stick: spawns where the left thumb lands.
       // - Push: move (left / right / down to drop through platforms)
       // - Fast flick: DASH in the flick direction (up-flick = JUMP)
@@ -3268,7 +3247,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         stickPtr = null;
         stickSamples = [];
         stickPeaks = [];
-        touchState.left = touchState.right = touchState.down = false;
+        touchState.left = touchState.right = touchState.down = touchState.up = false;
         if (stickKnob) stickKnob.style.transform = 'translate(0px, 0px)';
         if (stickBase) stickBase.classList.remove('show');
       }
@@ -3289,6 +3268,9 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         touchState.left = nx < -0.32;
         touchState.right = nx > 0.32;
         touchState.down = ny > 0.55;
+        // Up zone (pure or diagonal) = jump input held: diagonal-up therefore
+        // reads as horizontal movement + jump, exactly like a gamepad stick.
+        touchState.up = ny < -0.5;
 
         // Flick detection: PEAK instantaneous velocity in the last 100ms.
         // (Window-averaged velocity dilutes a real flick below any usable
@@ -3310,8 +3292,10 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
             lastFlickAt = now;
             stickSamples = [];
             stickPeaks = [];
-            if (fy < -0.72 && Math.abs(fx) < 0.55) {
-              // clean up-flick: jump instead of dash
+            if (fy < -0.5) {
+              // any upward flick (diagonal included): jump, never dash.
+              // The stick position simultaneously supplies the horizontal
+              // movement, so a diagonal up-flick is a moving jump.
               touchState.jumpPulseUntil = now + 90;
             } else {
               touchState.flick = { x: fx, y: fy, until: now + 90 };
