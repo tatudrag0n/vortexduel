@@ -7,8 +7,15 @@
   "workers_dev": true,
   "assets": { "binding": "ASSETS", "directory": "./public" },
   "durable_objects": {
-    "bindings": [{ "class_name": "DuelRoom", "name": "DUEL_ROOMS" }]
+    "bindings": [
+      { "class_name": "DuelRoom", "name": "DUEL_ROOMS" },
+      { "class_name": "Matchmaker", "name": "MATCHMAKER" },
+      { "class_name": "Ratings", "name": "RATINGS" }
+    ]
   },
-  "migrations": [{ "new_sqlite_classes": ["DuelRoom"], "tag": "v1" }],
+  "migrations": [
+    { "new_sqlite_classes": ["DuelRoom"], "tag": "v1" },
+    { "new_sqlite_classes": ["Matchmaker", "Ratings"], "tag": "v2" }
+  ],
   "routes": [{ "pattern": "vortexduel.mct-official.com", "custom_domain": true }]
 }
