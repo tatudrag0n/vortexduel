@@ -171,7 +171,7 @@ export class Ratings {
       const all = await this.state.storage.list({ prefix: "p:" });
       const rows = [...all.entries()]
         .map(([key, p]) => ({ pid: key.slice(2), name: p.name, rating: p.rating, games: p.games, wins: p.wins }))
-        .filter((r) => r.games > 0)
+        .filter((r) => r.games > 0 && !r.pid.startsWith("test-"))
         .sort((a, b) => b.rating - a.rating)
         .slice(0, 10);
       return json({ leaderboard: rows });
