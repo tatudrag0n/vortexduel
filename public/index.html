@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>VORTEX DUEL: OVERBLADE — REMASTERED EDITION</title>
+  <title>斬鞠（きりまり）— ドット絵サムライ対戦</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Noto+Sans+JP:wght@500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
@@ -147,10 +147,10 @@
     }
 
     h1.title {
-      font-size: clamp(26px, 4.6vw, 48px);
+      font-size: clamp(64px, 13vw, 118px);
       font-weight: 900;
       line-height: 1.08;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.18em;
       background: linear-gradient(90deg, var(--cyan) 0%, #ffffff 50%, var(--magenta) 100%);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
@@ -595,9 +595,9 @@
     <!-- Title Overlay -->
     <div id="overlay-title" class="overlay">
       <div class="card">
-        <div class="badge">KINETIC CYBER-SAMURAI 1V1 ARENA</div>
-        <h1 class="title">VORTEX DUEL: OVERBLADE</h1>
-        <div class="subtitle">REMASTERED EDITION — ヴォルテックス・デュエル</div>
+        <div class="badge">ドット絵サムライ対戦</div>
+        <h1 class="title">斬鞠</h1>
+        <div class="subtitle">きりまり — 斬撃を打ち返し合う、最大6人の乱戦</div>
 
         <div class="mode-grid">
           <div class="mode-panel">
@@ -756,7 +756,7 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
   <script>
     /**
      * ============================================================================
-     * VORTEX DUEL: OVERBLADE — REMASTERED EDITION
+     * 斬鞠（きりまり）
      * Complete Single-File Cyber-Samurai 1v1 Arena Action Game
      * ============================================================================
      */
@@ -1452,7 +1452,7 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         this.shake = 22;
         this.flashAlpha = 0.35;
         this.flashColor = fighterStyle(p.id).color;
-        this.spawnText(p.x, p.y - 46, 'OVERBLADE ART!', '#ffffff');
+        this.spawnText(p.x, p.y - 46, '奥義・斬鞠！', '#ffffff');
 
         // 1. Fire Piercing Rail-Beam across arena toward enemy
         const ang = Math.atan2(enemy.y - p.y, enemy.x - p.x);
@@ -3790,7 +3790,7 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
 
           renderer.render(sim, frameDt);
         } catch (err) {
-          console.error('[VORTEX DUEL] Frame recovery:', err);
+          console.error('[斬鞠] Frame recovery:', err);
         }
         requestAnimationFrame(loop);
       }
