@@ -1,4 +1,4 @@
-# VORTEX DUEL: OVERBLADE — REMASTERED EDITION
+# 斬鞠（きりまり）
 
 サイバー侍 1v1 アリーナアクション。プラズマコアを斬撃で打ち合い、相手を先に3ラウンド倒せば勝利。
 
