@@ -566,6 +566,17 @@
       background: repeating-linear-gradient(0deg, rgba(0,0,0,0.13) 0, rgba(0,0,0,0.13) 1px, transparent 1px, transparent 3px);
     }
     body.pixel-on .stick-base, body.pixel-on .stick-knob, body.pixel-on .t-act, body.pixel-on .t-move { border-radius: 6px; }
+
+    /* ===== ROUND 10: rating / matchmaking ===== */
+    .rating-badge { flex: 0 1 auto; align-self: center; font-weight: 900; color: var(--gold); border: 1px solid rgba(255,204,0,.5); border-radius: 3px; padding: 8px 12px; font-size: 13px; white-space: nowrap; }
+    #matchmaking-info { display: none; margin-top: 14px; text-align: center; }
+    #matchmaking-info.show { display: block; animation: fadeUp .35s both; }
+    #leaderboard { margin-top: 12px; font-size: 12px; color: var(--muted); font-family: 'Noto Sans JP', sans-serif; }
+    #leaderboard .lb-title { color: var(--gold); font-weight: 900; letter-spacing: .12em; text-align: center; margin-bottom: 4px; }
+    #leaderboard table { width: 100%; border-collapse: collapse; }
+    #leaderboard td { padding: 2px 6px; }
+    #leaderboard td.r { text-align: right; color: #e2e8f0; font-weight: 700; }
+    #go-rating { font-size: 15px; font-weight: 900; color: var(--gold); min-height: 20px; margin-top: 2px; }
   </style>
 </head>
 <body class="pixel-on">
@@ -618,8 +629,15 @@
 
         <div class="online-panel" id="online-panel">
           <h2>🌐 ONLINE VERSUS [ROOM MATCH]</h2>
-          <p>ルームコードを共有して最大6人までリアルタイム乱戦。人数が足りない分はCPUが補充して4人乱戦になります。ホストが対戦を進行し、状態は30Hzで同期されます。</p>
+          <p>ランダムマッチはレートが近い相手と最大4人で対戦（不足分はCPU補充、結果でレートが変動）。ルームコード対戦は最大6人まで参加できるフレンド戦です。</p>
           <div id="net-lobby">
+            <div class="net-row">
+              <input id="input-player-name" class="room-input" maxlength="16" placeholder="名前 NAME" autocomplete="off" spellcheck="false" style="text-transform:none; letter-spacing:.05em;" />
+              <div id="my-rating" class="rating-badge">RATING ----</div>
+            </div>
+            <div class="net-row">
+              <button id="btn-random-match" class="start-btn btn-gold">🎲 ランダムマッチ / RANDOM MATCH（レート戦）</button>
+            </div>
             <div class="net-row">
               <button id="btn-create-room" class="start-btn btn-violet">CREATE ROOM / ルームを作る</button>
             </div>
@@ -628,6 +646,13 @@
               <button id="btn-join-room" class="start-btn btn-ghost" style="flex:0 1 200px;">JOIN / 参加する</button>
             </div>
           </div>
+          <div id="matchmaking-info">
+            <div class="net-status" id="mm-status">対戦相手を探しています…</div>
+            <div class="net-row" style="justify-content:center; margin-top:8px;">
+              <button id="btn-mm-cancel" class="start-btn btn-ghost" style="flex:0 1 180px;">✕ キャンセル</button>
+            </div>
+          </div>
+          <div id="leaderboard"></div>
           <div id="room-info">
             <div style="font-size:11px; letter-spacing:.25em; color:var(--muted);">ROOM CODE</div>
             <div class="room-code-big" id="room-code-big">------</div>
@@ -663,6 +688,7 @@
         <div class="badge">DUEL SETTLED</div>
         <h1 class="title" id="go-title">AZURE RONIN WINS!</h1>
         <div class="subtitle" id="go-score">FINAL SCORE: 3 - 1</div>
+          <div id="go-rating"></div>
 
         <div class="stats-row">
           <div class="stat-tile">
@@ -2963,6 +2989,45 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
       let cpuFill = true;
       let netConfig = { playerCount: 2, cpuSlots: [] };
       let netAIs = {};
+      let ranked = false;
+      let expectedHumans = 0;
+      let autoStarted = false;
+      let slotPids = {};
+      let matchId = null;
+      let mmSocket = null;
+
+      // Persistent identity for rating (no account; id lives in this browser)
+      let myPid = localStorage.getItem('vd_pid');
+      if (!myPid) {
+        myPid = 'p-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+        localStorage.setItem('vd_pid', myPid);
+      }
+      let myName = localStorage.getItem('vd_name') || '';
+      let myRating = null;
+
+      function refreshRating() {
+        const nameQ = myName ? '&name=' + encodeURIComponent(myName) : '';
+        fetch(`/api/rating?pid=${encodeURIComponent(myPid)}${nameQ}`)
+          .then((r) => r.json())
+          .then((d) => {
+            if (d && Number.isFinite(d.rating)) {
+              myRating = d.rating;
+              const el = document.getElementById('my-rating');
+              if (el) el.textContent = `RATING ${d.rating}（${d.wins}勝/${d.games}戦）`;
+            }
+          })
+          .catch(() => {});
+        fetch('/api/leaderboard')
+          .then((r) => r.json())
+          .then((d) => {
+            const el = document.getElementById('leaderboard');
+            if (!el || !d || !Array.isArray(d.leaderboard) || d.leaderboard.length === 0) return;
+            const rows = d.leaderboard.map((r, i) =>
+              `<tr><td>${i + 1}. ${r.name}</td><td class="r">${r.rating}</td><td class="r">${r.wins}勝/${r.games}戦</td></tr>`).join('');
+            el.innerHTML = `<div class="lb-title">🏆 RATING LEADERBOARD</div><table>${rows}</table>`;
+          })
+          .catch(() => {});
+      }
 
       const toastWrap = document.getElementById('toast-wrap');
       function showToast(msg, isErr) {
@@ -3018,16 +3083,7 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
               if (data.ko) renderer.spawnShockwave(data.x, data.y, '#ffcc00', 290, 7);
               break;
             case 'MATCH_OVER':
-              touchLayer.classList.remove('active');
-              const winTitle = (sim.mode === '1P' && sim.winner !== 1)
-                ? `AI (${sim.aiDifficulty}) WINS!`
-                : `P${sim.winner} ${fighterStyle(sim.winner).name} WINS!`;
-              document.getElementById('go-title').textContent = winTitle;
-              document.getElementById('go-score').textContent = `FINAL SCORE: ${sim.scores.join(' - ')}`;
-              document.getElementById('st-speed').textContent = `${sim.stats.peakCoreSpeed} KM/H`;
-              document.getElementById('st-parry').textContent = sim.stats.parries.join(' / ');
-              document.getElementById('st-dmg').textContent = sim.stats.damageDealt.join(' / ');
-              overlayGameOver.classList.remove('hidden');
+              showGameOver();
               break;
           }
         }
@@ -3046,6 +3102,54 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
 
       const keys = {};
       const touchState = { left: false, right: false, up: false, down: false, slash: false, parry: false, dash: false, overdrive: false, flick: null, jumpPulseUntil: 0 };
+
+      function showGameOver() {
+        touchLayer.classList.remove('active');
+        const winTitle = (sim.mode === '1P' && sim.winner !== 1)
+          ? `AI (${sim.aiDifficulty}) WINS!`
+          : `P${sim.winner} ${fighterStyle(sim.winner).name} WINS!`;
+        document.getElementById('go-title').textContent = winTitle;
+        document.getElementById('go-score').textContent = `FINAL SCORE: ${sim.scores.join(' - ')}`;
+        document.getElementById('st-speed').textContent = `${sim.stats.peakCoreSpeed} KM/H`;
+        document.getElementById('st-parry').textContent = sim.stats.parries.join(' / ');
+        document.getElementById('st-dmg').textContent = sim.stats.damageDealt.join(' / ');
+        const gr = document.getElementById('go-rating');
+        if (gr) gr.textContent = (sim.mode === 'NET' && ranked) ? 'レート計算中…' : '';
+        overlayGameOver.classList.remove('hidden');
+        if (sim.mode === 'NET' && ranked && netRole === 'host') reportResult();
+      }
+
+      function applyRatingResults(results) {
+        const mine = (results || []).find((r) => r.pid === myPid);
+        const gr = document.getElementById('go-rating');
+        if (mine && gr) {
+          gr.textContent = `RATING ${mine.rating}（${mine.delta >= 0 ? '+' : ''}${mine.delta}）`;
+        }
+        refreshRating();
+      }
+
+      function reportResult() {
+        const players = [];
+        for (let slot = 1; slot <= netConfig.playerCount; slot++) {
+          if (netConfig.cpuSlots.includes(slot)) continue;
+          const pid = slotPids[slot];
+          if (pid) players.push({ pid, score: sim.scores[slot - 1] });
+        }
+        if (players.length < 2 || !matchId) return;
+        fetch('/api/result', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ matchId, players })
+        })
+          .then((r) => r.json())
+          .then((d) => {
+            if (d && d.ok) {
+              applyRatingResults(d.results);
+              if (netClient) netClient.send({ type: 'signal', signal: 'rating', results: d.results });
+            }
+          })
+          .catch(() => {});
+      }
 
       // ---- Online helpers ----
       function applyRemoteFx(type, data) {
@@ -3078,6 +3182,9 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
             renderer.spawnSparks(data.x, data.y, '#ff1e7a', data.ko ? 64 : 30, data.ko ? 720 : 440);
             renderer.triggerChromatic(data.ko ? 20 : 11);
             if (data.ko) renderer.spawnShockwave(data.x, data.y, '#ffcc00', 290, 7);
+            break;
+          case 'MATCH_OVER':
+            showGameOver();
             break;
         }
       }
@@ -3118,7 +3225,7 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
 
       function teardownNet(silent) {
         if (netClient) { netClient.close(); netClient = null; }
-        netRole = null; netRoom = null; remoteInputs = {}; lastInputs = {}; presenceSlots = []; mySlot = 1; netConfig = { playerCount: 2, cpuSlots: [] }; netAIs = {};
+        netRole = null; netRoom = null; remoteInputs = {}; lastInputs = {}; presenceSlots = []; mySlot = 1; netConfig = { playerCount: 2, cpuSlots: [] }; netAIs = {}; ranked = false; expectedHumans = 0; autoStarted = false; slotPids = {};
         document.getElementById('room-info').classList.remove('show');
         document.getElementById('net-lobby').style.display = '';
         if (netLabel) netLabel.textContent = 'ONLINE';
@@ -3128,7 +3235,14 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
       }
 
       function handleNetMessage(m) {
-        if (m.type === 'welcome') { mySlot = m.slot || 1; return; }
+        if (m.type === 'welcome') {
+          mySlot = m.slot || 1;
+          if (netRole === 'host') slotPids[1] = myPid;
+          if (netRole === 'guest' && netClient) {
+            netClient.send({ type: 'signal', signal: 'hello', slot: mySlot, pid: myPid, name: myName });
+          }
+          return;
+        }
         if (m.type === 'presence') {
           presenceSlots = m.slots || [];
           if (netRole === 'host') {
@@ -3136,6 +3250,11 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
             if (m.count >= 2) {
               if (sb) { sb.style.display = ''; sb.classList.add('pulse-gold'); }
               setNetStatus(`<b>参加者 ${m.count}/6 人。</b> START DUEL で開始できます（コードを共有すれば最大6人まで参加可能）`);
+              if (ranked && expectedHumans >= 2 && m.count >= expectedHumans && !autoStarted) {
+                autoStarted = true;
+                setNetStatus('<b>マッチング成立！</b> まもなく開始します…');
+                setTimeout(() => { if (netRole === 'host' && sim.mode !== 'NET') startHostMatch(); }, 700);
+              }
             } else {
               if (sb) sb.style.display = 'none';
               setNetStatus('相手の参加を待っています <span class="wait-dots"><span></span><span></span><span></span></span>');
@@ -3179,12 +3298,20 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
           if (m.signal === 'ready' && netRole === 'host') {
             const sb = document.getElementById('btn-net-start');
             if (sb) { sb.style.display = ''; sb.classList.add('pulse-gold'); }
+          } else if (m.signal === 'hello') {
+            if (m.slot && m.pid) slotPids[m.slot] = m.pid;
+          } else if (m.signal === 'rating') {
+            applyRatingResults(m.results);
           } else if (m.signal === 'start' && netRole === 'guest') {
             if (m.diff) selectedDiff = m.diff;
             netConfig = { playerCount: m.playerCount || 2, cpuSlots: m.cpuSlots || [] };
+            if (m.matchId) matchId = m.matchId;
+            if (typeof m.ranked === 'boolean') ranked = m.ranked;
+            if (netClient) netClient.send({ type: 'signal', signal: 'hello', slot: mySlot, pid: myPid, name: myName });
             startNetMatch();
           } else if (m.signal === 'rematch') {
             if (m.playerCount) netConfig = { playerCount: m.playerCount, cpuSlots: m.cpuSlots || [] };
+            if (m.matchId) matchId = m.matchId;
             startNetMatch();
           } else if (m.signal === 'leave') {
             if ((m.slot || 0) === 1) {
@@ -3202,12 +3329,16 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         }
       }
 
-      function connectNet(room, role) {
+      function connectNet(room, role, opts) {
         teardownNet(true);
+        ranked = !!(opts && opts.ranked);
+        expectedHumans = (opts && opts.expectedHumans) || 0;
+        autoStarted = false;
+        slotPids = {};
         netRole = role; netRoom = room;
         document.getElementById('net-lobby').style.display = 'none';
         document.getElementById('room-info').classList.add('show');
-        document.getElementById('room-code-big').textContent = room;
+        document.getElementById('room-code-big').textContent = ranked ? 'RANDOM MATCH' : room;
         document.getElementById('btn-net-start').style.display = 'none';
         document.getElementById('btn-cpu-fill').style.display = role === 'host' ? '' : 'none';
         setNetStatus('接続中 <span class="wait-dots"><span></span><span></span><span></span></span>');
@@ -3279,7 +3410,8 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
       bindInstant(document.getElementById('btn-vs-2p'), () => launchMatch('2P'));
       bindInstant(document.getElementById('btn-rematch'), () => {
         if (sim.mode === 'NET') {
-          if (netClient) netClient.send({ type: 'signal', signal: 'rematch', playerCount: netConfig.playerCount, cpuSlots: netConfig.cpuSlots });
+          if (netRole === 'host') matchId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+          if (netClient) netClient.send({ type: 'signal', signal: 'rematch', playerCount: netConfig.playerCount, cpuSlots: netConfig.cpuSlots, matchId });
           startNetMatch();
         } else {
           launchMatch(sim.mode === 'ATTRACT' ? '1P' : sim.mode, sim.playerCount);
@@ -3321,21 +3453,73 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         document.getElementById('btn-cpu-fill').textContent = cpuFill ? '🤖 CPU補充 ON' : '🤖 CPU補充 OFF';
         showToast(cpuFill ? '人数が足りない分はCPUが補充して4人乱戦になります' : '参加者だけで対戦します');
       });
-      bindInstant(document.getElementById('btn-net-start'), () => {
-        if (netRole === 'host' && netClient) {
-          const humans = presenceSlots.length ? presenceSlots : [1];
-          const total = Math.min(6, cpuFill ? Math.max(4, humans.length) : humans.length);
-          const cpuSlots = [];
-          for (let s = 1; s <= total; s++) if (!humans.includes(s)) cpuSlots.push(s);
-          netConfig = { playerCount: total, cpuSlots };
-          netClient.send({ type: 'signal', signal: 'start', diff: selectedDiff, playerCount: total, cpuSlots });
-          startNetMatch();
-        }
-      });
+      function startHostMatch() {
+        if (netRole !== 'host' || !netClient) return;
+        const humans = presenceSlots.length ? presenceSlots : [1];
+        const total = Math.min(6, cpuFill ? Math.max(4, humans.length) : humans.length);
+        const cpuSlots = [];
+        for (let s = 1; s <= total; s++) if (!humans.includes(s)) cpuSlots.push(s);
+        netConfig = { playerCount: total, cpuSlots };
+        matchId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        netClient.send({ type: 'signal', signal: 'start', diff: selectedDiff, playerCount: total, cpuSlots, matchId, ranked });
+        startNetMatch();
+      }
+      bindInstant(document.getElementById('btn-net-start'), startHostMatch);
       bindInstant(document.getElementById('btn-net-cancel'), () => {
         if (netClient) netClient.send({ type: 'signal', signal: 'leave', slot: mySlot });
         teardownNet();
         showToast('オンライン接続を終了しました');
+      });
+
+      const nameInput = document.getElementById('input-player-name');
+      if (nameInput) {
+        nameInput.value = myName;
+        nameInput.addEventListener('change', () => {
+          myName = nameInput.value.trim().slice(0, 16);
+          localStorage.setItem('vd_name', myName);
+          refreshRating();
+        });
+      }
+      refreshRating();
+
+      function stopMatchmaking() {
+        if (mmSocket) { try { mmSocket.close(); } catch (e) {} mmSocket = null; }
+        document.getElementById('matchmaking-info').classList.remove('show');
+        document.getElementById('net-lobby').style.display = '';
+      }
+      bindInstant(document.getElementById('btn-mm-cancel'), stopMatchmaking);
+      bindInstant(document.getElementById('btn-random-match'), () => {
+        sound.unlock();
+        if (nameInput) {
+          myName = nameInput.value.trim().slice(0, 16);
+          localStorage.setItem('vd_name', myName);
+        }
+        document.getElementById('net-lobby').style.display = 'none';
+        document.getElementById('matchmaking-info').classList.add('show');
+        const mmStatus = document.getElementById('mm-status');
+        mmStatus.innerHTML = '対戦相手を探しています <span class="wait-dots"><span></span><span></span><span></span></span>';
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        mmSocket = new WebSocket(`${proto}//${location.host}/matchmake?pid=${encodeURIComponent(myPid)}&name=${encodeURIComponent(myName || 'RONIN')}`);
+        mmSocket.onmessage = (ev) => {
+          let m = null;
+          try { m = JSON.parse(ev.data); } catch (e) { return; }
+          if (m.type === 'queue') {
+            mmStatus.innerHTML = `対戦相手を探しています（待機中 ${m.waiting} 人） <span class="wait-dots"><span></span><span></span><span></span></span>`;
+          } else if (m.type === 'matched') {
+            const roster = (m.players || []).map((pl) => `${pl.name}(${pl.rating})`).join(' / ');
+            showToast(`マッチング成立！ ${roster}`);
+            const room = m.room, role = m.role, humans = (m.players || []).length;
+            stopMatchmaking();
+            connectNet(room, role, { ranked: true, expectedHumans: humans });
+          }
+        };
+        mmSocket.onclose = () => {
+          if (mmSocket) { mmSocket = null; stopMatchmaking(); }
+        };
+        mmSocket.onerror = () => {
+          showToast('マッチング接続に失敗しました', true);
+          stopMatchmaking();
+        };
       });
 
       bindInstant(document.getElementById('btn-pixel'), () => {
