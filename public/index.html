@@ -235,6 +235,12 @@
       transition: transform 0.14s ease, box-shadow 0.14s ease;
     }
 
+    .btn-gold {
+      background: linear-gradient(135deg, #b45309, #f59e0b);
+      color: #1a1002;
+      box-shadow: 0 0 24px rgba(245, 158, 11, 0.35);
+    }
+    .btn-gold:hover { box-shadow: 0 0 34px rgba(245, 158, 11, 0.55); }
     .btn-cyan {
       background: linear-gradient(135deg, #00f0ff, #0088ff);
       color: #020617;
@@ -594,6 +600,7 @@
               <button class="diff-btn" data-diff="MASTER">MASTER</button>
             </div>
             <button id="btn-vs-cpu" class="start-btn btn-cyan">VS CPU / ソロ対戦開始</button>
+            <button id="btn-vs-ffa" class="start-btn btn-gold" style="margin-top:8px;">4人乱戦 / FREE FOR ALL (CPU×3)</button>
           </div>
 
           <div class="mode-panel">
@@ -611,7 +618,7 @@
 
         <div class="online-panel" id="online-panel">
           <h2>🌐 ONLINE VERSUS [ROOM MATCH]</h2>
-          <p>ルームコードを共有して遠くの相手とリアルタイム対戦。ホストが対戦を進行し、状態は30Hzで同期されます。</p>
+          <p>ルームコードを共有して最大6人までリアルタイム乱戦。人数が足りない分はCPUが補充して4人乱戦になります。ホストが対戦を進行し、状態は30Hzで同期されます。</p>
           <div id="net-lobby">
             <div class="net-row">
               <button id="btn-create-room" class="start-btn btn-violet">CREATE ROOM / ルームを作る</button>
@@ -627,6 +634,7 @@
             <div class="net-status" id="net-status">接続中…</div>
             <div class="net-row" style="justify-content:center;">
               <button id="btn-copy-room" class="start-btn btn-ghost" style="flex:0 1 180px;">📋 コードをコピー</button>
+              <button id="btn-cpu-fill" class="start-btn btn-ghost" style="flex:0 1 200px;">🤖 CPU補充 ON</button>
               <button id="btn-net-start" class="start-btn btn-violet" style="flex:0 1 220px; display:none;">START DUEL / 対戦開始</button>
               <button id="btn-net-cancel" class="start-btn btn-ghost" style="flex:0 1 160px;">✕ やめる</button>
             </div>
@@ -693,7 +701,7 @@
 const ws = new WebSocket(`wss://${location.host}/ws?room=ABC123&role=host`);
 ws.onmessage = (e) => { const m = JSON.parse(e.data); /* state / input / fx / signal / presence */ };
 ws.send(JSON.stringify({ type: "input", input: p2Input }));   // guest -> host
-ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (30Hz)</pre>
+ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (30Hz, up to 6P)</pre>
         <div style="display:flex; justify-content:flex-end;">
           <button id="btn-copy-code" class="util-btn" style="border-color:var(--cyan);">COPY PROTOCOL SAMPLE</button>
         </div>
@@ -846,6 +854,16 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
     // ----------------------------------------------------------------------------
     // 2. DETERMINISTIC SIMULATION ENGINE (Cloudflare Netcode-Ready)
     // ----------------------------------------------------------------------------
+    const FIGHTERS = [
+      { name: 'AZURE RONIN',    color: '#00f0ff', secondary: '#38bdf8', dark: '#091326', armor: '#112240', glow: 'rgba(0, 240, 255, 0.36)' },
+      { name: 'CRIMSON SHOGUN', color: '#ff1e7a', secondary: '#fb923c', dark: '#1b0b18', armor: '#2d1026', glow: 'rgba(255, 30, 122, 0.36)' },
+      { name: 'GOLDEN KENSEI',  color: '#ffcc00', secondary: '#f59e0b', dark: '#1c1503', armor: '#2d230a', glow: 'rgba(255, 204, 0, 0.36)' },
+      { name: 'JADE SHINOBI',   color: '#22ff88', secondary: '#34d399', dark: '#04180d', armor: '#0a2d1a', glow: 'rgba(34, 255, 136, 0.36)' },
+      { name: 'VIOLET ONMYOJI', color: '#a78bfa', secondary: '#c084fc', dark: '#140a26', armor: '#221240', glow: 'rgba(167, 139, 250, 0.36)' },
+      { name: 'EMBER ASHIGARU', color: '#ff7a1a', secondary: '#fbbf24', dark: '#1d0e02', armor: '#331a06', glow: 'rgba(255, 122, 26, 0.36)' }
+    ];
+    function fighterStyle(id) { return FIGHTERS[((id || 1) - 1) % FIGHTERS.length]; }
+
     class GameSim {
       constructor(callbacks = {}) {
         this.onEvent = callbacks.onEvent || (() => {});
@@ -854,17 +872,18 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this.resetMatch('ATTRACT', 'VETERAN');
       }
 
-      resetMatch(mode, difficulty = 'VETERAN') {
+      resetMatch(mode, difficulty = 'VETERAN', playerCount = 2) {
         this.mode = mode;
         this.aiDifficulty = difficulty;
-        this.scores = [0, 0];
+        this.playerCount = Math.max(2, Math.min(6, playerCount || 2));
+        this.scores = Array(this.playerCount).fill(0);
         this.roundNumber = 1;
         this.winner = 0;
         this.frame = 0;
         this.stats = {
           peakCoreSpeed: 0,
-          parries: [0, 0],
-          damageDealt: [0, 0]
+          parries: Array(this.playerCount).fill(0),
+          damageDealt: Array(this.playerCount).fill(0)
         };
         this.resetRound();
       }
@@ -880,10 +899,12 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this.impacts = [];
         this.floatingTexts = [];
 
-        this.players = [
-          this.createFighter(1, 290, ARENA.FLOOR - CFG.PLAYER_R, 1),
-          this.createFighter(2, 910, ARENA.FLOOR - CFG.PLAYER_R, -1)
-        ];
+        const n = this.playerCount || 2;
+        this.players = [];
+        for (let i = 0; i < n; i++) {
+          const x = n === 2 ? (i === 0 ? 290 : 910) : 200 + i * (800 / (n - 1));
+          this.players.push(this.createFighter(i + 1, x, ARENA.FLOOR - CFG.PLAYER_R, x <= ARENA.WIDTH * 0.5 ? 1 : -1));
+        }
 
         const launchDir = (this.roundNumber % 2 === 1) ? 1 : -1;
         this.core = {
@@ -952,6 +973,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           scores: this.scores,
           roundNumber: this.roundNumber,
           winner: this.winner,
+          playerCount: this.playerCount,
           frame: this.frame,
           roundState: this.roundState,
           stateTimer: this.stateTimer,
@@ -973,7 +995,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this.floatingTexts.push({ x, y, text, color, life: 0.85, maxLife: 0.85 });
       }
 
-      step(dt, p1Input, p2Input) {
+      step(dt, inputs) {
         this.frame++;
         this.shake = Math.max(0, this.shake - dt * 42);
         this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.8);
@@ -1013,12 +1035,12 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           this.stateTimer -= dt;
           // Dramatic slow-motion physics during KO
           const slowDt = dt * 0.28;
-          this.updateFighter(this.players[0], {}, slowDt);
-          this.updateFighter(this.players[1], {}, slowDt);
+          for (const pl of this.players) this.updateFighter(pl, {}, slowDt);
           this.updateCore(slowDt);
           if (this.stateTimer <= 0) {
-            if (this.scores[0] >= CFG.WINS_NEEDED || this.scores[1] >= CFG.WINS_NEEDED) {
-              this.winner = this.scores[0] >= CFG.WINS_NEEDED ? 1 : 2;
+            const winIdx = this.scores.findIndex((s) => s >= CFG.WINS_NEEDED);
+            if (winIdx >= 0) {
+              this.winner = winIdx + 1;
               if (this.mode === 'ATTRACT') {
                 this.resetMatch('ATTRACT', 'VETERAN');
               } else {
@@ -1038,14 +1060,36 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         }
 
         // Active FIGHT state
-        this.updateFighter(this.players[0], p1Input || {}, dt);
-        this.updateFighter(this.players[1], p2Input || {}, dt);
+        for (let i = 0; i < this.players.length; i++) {
+          this.updateFighter(this.players[i], (inputs && inputs[i]) || {}, dt);
+        }
         this.resolveBladeClash();
         this.updateCore(dt);
       }
 
+      nearestEnemy(p) {
+        let best = null, bestD = Infinity;
+        for (const q of this.players) {
+          if (q.id === p.id || q.hp <= 0) continue;
+          const d = Math.hypot(q.x - p.x, q.y - p.y);
+          if (d < bestD) { bestD = d; best = q; }
+        }
+        return best || this.players.find((q) => q.id !== p.id) || p;
+      }
+
       updateFighter(p, input, dt) {
-        const enemy = this.players[p.id === 1 ? 1 : 0];
+        const enemy = this.nearestEnemy(p);
+
+        if (p.hp <= 0) {
+          // Downed fighter: physics only, no control until the next round.
+          p.vy += CFG.GRAVITY * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= 0.92;
+          if (p.y > ARENA.FLOOR - CFG.PLAYER_R) { p.y = ARENA.FLOOR - CFG.PLAYER_R; p.vy = 0; }
+          p.x = Math.max(ARENA.LEFT_WALL + CFG.PLAYER_R, Math.min(ARENA.RIGHT_WALL - CFG.PLAYER_R, p.x));
+          return;
+        }
 
         // Cooldowns & timers
         p.slashCooldown = Math.max(0, p.slashCooldown - dt);
@@ -1216,7 +1260,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         // Active Slash Hitbox Checks
         if (p.slashTimer > 0) {
           p.slashTimer -= dt;
-          this.checkSlashHits(p, enemy);
+          this.checkSlashHits(p);
         }
       }
 
@@ -1246,7 +1290,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this.onEvent('SLASH', { x: p.x, y: p.y, charged: isCharged, player: p.id });
       }
 
-      checkSlashHits(p, enemy) {
+      checkSlashHits(p) {
         const reach = p.slashCharged ? 108 : 90;
         const arcHalf = 1.15;
 
@@ -1264,22 +1308,26 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           }
         }
 
-        // 2. Check Direct Melee Strike against Enemy
-        if (!p.slashHitEnemy && enemy.invulnTimer <= 0) {
-          const dx = enemy.x - p.x;
-          const dy = enemy.y - p.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist <= reach + CFG.PLAYER_R - 8) {
-            const angDiff = Math.abs(this.normalizeAngle(Math.atan2(dy, dx) - p.slashAngle));
-            if (angDiff <= arcHalf) {
-              p.slashHitEnemy = true;
-              if (enemy.parryTimer > 0) {
-                // Enemy parried our melee slash!
-                this.triggerJustParry(enemy, p, true);
-              } else {
-                const dmg = p.slashCharged ? 16 : 9;
-                this.applyDamage(enemy, p, dmg, Math.cos(p.slashAngle) * 460, -240);
-                p.overdrive = Math.min(100, p.overdrive + (p.slashCharged ? 20 : 12));
+        // 2. Check Direct Melee Strike against any opponent in the arc
+        if (!p.slashHitEnemy) {
+          for (const enemy of this.players) {
+            if (enemy.id === p.id || enemy.hp <= 0 || enemy.invulnTimer > 0) continue;
+            const dx = enemy.x - p.x;
+            const dy = enemy.y - p.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist <= reach + CFG.PLAYER_R - 8) {
+              const angDiff = Math.abs(this.normalizeAngle(Math.atan2(dy, dx) - p.slashAngle));
+              if (angDiff <= arcHalf) {
+                p.slashHitEnemy = true;
+                if (enemy.parryTimer > 0) {
+                  // Enemy parried our melee slash!
+                  this.triggerJustParry(enemy, p, true);
+                } else {
+                  const dmg = p.slashCharged ? 16 : 9;
+                  this.applyDamage(enemy, p, dmg, Math.cos(p.slashAngle) * 460, -240);
+                  p.overdrive = Math.min(100, p.overdrive + (p.slashCharged ? 20 : 12));
+                }
+                break;
               }
             }
           }
@@ -1287,9 +1335,12 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       }
 
       resolveBladeClash() {
-        const p1 = this.players[0];
-        const p2 = this.players[1];
-        if (p1.slashTimer > 0 && p2.slashTimer > 0 && !p1.slashHitEnemy && !p2.slashHitEnemy) {
+        for (let i = 0; i < this.players.length; i++) {
+          for (let j = i + 1; j < this.players.length; j++) {
+            const p1 = this.players[i];
+            const p2 = this.players[j];
+            if (p1.hp <= 0 || p2.hp <= 0) continue;
+            if (p1.slashTimer > 0 && p2.slashTimer > 0 && !p1.slashHitEnemy && !p2.slashHitEnemy) {
           const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
           if (dist < 135) {
             p1.slashHitEnemy = true;
@@ -1305,6 +1356,8 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
             this.spawnText(midX, midY - 35, 'BLADE CLASH!', '#ffcc00');
             this.spawnImpact(midX, midY, 'clash', '#ffcc00');
             this.onEvent('PARRY', { x: midX, y: midY });
+            }
+            }
           }
         }
       }
@@ -1317,16 +1370,16 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         c.vx = Math.cos(p.slashAngle) * c.speed;
         c.vy = Math.sin(p.slashAngle) * c.speed;
         c.homingTimer = p.slashCharged ? 0.22 : 0;
-        c.homingTarget = p.id === 1 ? 2 : 1;
+        c.homingTarget = this.nearestEnemy(p).id;
         this.updateCoreTier();
 
         p.overdrive = Math.min(100, p.overdrive + (p.slashCharged ? 22 : 14));
         this.hitstop = p.slashCharged ? 0.14 : 0.07;
-        this.spawnImpact(c.x, c.y, p.slashCharged ? 'smash' : 'hit', p.id === 1 ? '#00f0ff' : '#ff1e7a');
+        this.spawnImpact(c.x, c.y, p.slashCharged ? 'smash' : 'hit', fighterStyle(p.id).color);
         this.shake = p.slashCharged ? 16 : 9;
         if (p.slashCharged) {
           this.flashAlpha = 0.22;
-          this.flashColor = p.id === 1 ? '#00f0ff' : '#ff1e7a';
+          this.flashColor = fighterStyle(p.id).color;
           this.spawnText(c.x, c.y - 28, 'OVER SMASH!', '#ffcc00');
         }
         this.onEvent('CORE_HIT', { x: c.x, y: c.y, tier: c.tier, charged: p.slashCharged, player: p.id });
@@ -1369,10 +1422,10 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         p.overdrive = 0;
         p.invulnTimer = 0.35;
         this.hitstop = 0.16;
-        this.spawnImpact(p.x, p.y, 'od', p.id === 1 ? '#00f0ff' : '#ff1e7a');
+        this.spawnImpact(p.x, p.y, 'od', fighterStyle(p.id).color);
         this.shake = 22;
         this.flashAlpha = 0.35;
-        this.flashColor = p.id === 1 ? '#00f0ff' : '#ff1e7a';
+        this.flashColor = fighterStyle(p.id).color;
         this.spawnText(p.x, p.y - 46, 'OVERBLADE ART!', '#ffffff');
 
         // 1. Fire Piercing Rail-Beam across arena toward enemy
@@ -1384,18 +1437,21 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           y1: p.y,
           x2: endX,
           y2: endY,
-          color: p.id === 1 ? '#00f0ff' : '#ff1e7a',
+          color: fighterStyle(p.id).color,
           life: 0.36,
           maxLife: 0.36
         });
 
-        // Check line-circle intersection for beam damage
-        const distToRay = this.pointToSegmentDist(enemy.x, enemy.y, p.x, p.y, endX, endY);
-        if (distToRay <= CFG.PLAYER_R + 22 && enemy.invulnTimer <= 0) {
-          if (enemy.parryTimer > 0) {
-            this.triggerJustParry(enemy, p, true);
-          } else {
-            this.applyDamage(enemy, p, 22, Math.cos(ang) * 560, -280);
+        // Check line-circle intersection for beam damage (pierces everyone)
+        for (const foe of this.players) {
+          if (foe.id === p.id || foe.hp <= 0) continue;
+          const distToRay = this.pointToSegmentDist(foe.x, foe.y, p.x, p.y, endX, endY);
+          if (distToRay <= CFG.PLAYER_R + 22 && foe.invulnTimer <= 0) {
+            if (foe.parryTimer > 0) {
+              this.triggerJustParry(foe, p, true);
+            } else {
+              this.applyDamage(foe, p, 22, Math.cos(ang) * 560, -280);
+            }
           }
         }
 
@@ -1434,7 +1490,8 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         if (c.homingTimer > 0 && c.homingTarget > 0) {
           c.homingTimer -= dt;
           const target = this.players[c.homingTarget - 1];
-          const desiredAng = Math.atan2(target.y - c.y, target.x - c.x);
+          if (!target || target.hp <= 0) { c.homingTimer = 0; }
+          const desiredAng = target ? Math.atan2(target.y - c.y, target.x - c.x) : Math.atan2(c.vy, c.vx);
           const currAng = Math.atan2(c.vy, c.vx);
           const diff = this.normalizeAngle(desiredAng - currAng);
           const newAng = currAng + Math.sign(diff) * Math.min(Math.abs(diff), 4.2 * dt);
@@ -1478,7 +1535,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
 
         // Check Impact against Fighters
         for (const p of this.players) {
-          if (c.owner !== 0 && c.owner !== p.id) {
+          if (c.owner !== 0 && c.owner !== p.id && p.hp > 0) {
             const dist = Math.hypot(p.x - c.x, p.y - c.y);
             if (dist <= CFG.PLAYER_R + CFG.CORE_R) {
               const attacker = this.players[c.owner - 1];
@@ -1505,6 +1562,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       }
 
       applyDamage(victim, attacker, amount, knockVx, knockVy) {
+        if (victim.hp <= 0) return;
         victim.hp = Math.max(0, victim.hp - amount);
         victim.vx = knockVx;
         victim.vy = knockVy;
@@ -1521,14 +1579,17 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this.shake = isKO ? 28 : 16;
         this.flashAlpha = isKO ? 0.55 : 0.28;
         this.flashColor = isKO ? '#ffffff' : '#ff1e7a';
-        this.spawnText(victim.x, victim.y - 38, isKO ? 'FATAL SLASH!' : `-${amount}`, '#ff1e7a');
+        const aliveAfter = this.players.filter((q) => q.hp > 0);
+        const roundDecided = isKO && aliveAfter.length <= 1;
+        this.spawnText(victim.x, victim.y - 38,
+          isKO ? (roundDecided ? 'FATAL SLASH!' : `P${victim.id} DOWN!`) : `-${amount}`, '#ff1e7a');
 
         this.onEvent('DAMAGE', { x: victim.x, y: victim.y, amount, ko: isKO });
 
-        if (isKO && this.roundState === 'FIGHT') {
+        if (roundDecided && this.roundState === 'FIGHT') {
           this.roundState = 'KO';
           this.stateTimer = 1.45;
-          this.scores[attacker.id - 1]++;
+          if (aliveAfter.length === 1) this.scores[aliveAfter[0].id - 1]++;
         }
       }
 
@@ -1560,7 +1621,8 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
 
       getInput(sim) {
         const me = sim.players[this.idx];
-        const enemy = sim.players[this.idx === 0 ? 1 : 0];
+        if (!me || me.hp <= 0) return { left: false, right: false, up: false, down: false, slash: false, parry: false, dash: false, overdrive: false };
+        const enemy = sim.nearestEnemy(me);
         const c = sim.core;
 
         const skill = this.difficulty === 'MASTER' ? 0.94 : this.difficulty === 'VETERAN' ? 0.68 : 0.38;
@@ -1597,7 +1659,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         }
 
         // Intercept Plasma Core if neutral or owned by enemy
-        const targetX = (c.owner !== me.id) ? c.x : (ARENA.WIDTH * 0.5 + (me.id === 1 ? -180 : 180));
+        const targetX = (c.owner !== me.id) ? c.x : (ARENA.WIDTH * 0.5 + (me.x < ARENA.WIDTH * 0.5 ? -180 : 180));
         const targetY = (c.owner !== me.id) ? c.y : ARENA.FLOOR - 40;
 
         const moveLeft = targetX < me.x - 24;
@@ -1631,8 +1693,8 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this.shockwaves = [];
         this.slashRibbons = [];
         this.embers = [];
-        this.scarves = [[], []];
-        this.lagHp = [100, 100];
+        this.scarves = [];
+        this.lagHp = [];
         this.chromatic = 0;
         this.cam = { x: ARENA.WIDTH * 0.5, y: ARENA.HEIGHT * 0.5, zoom: 1.0 };
         this.lastFrame = -1;
@@ -1672,8 +1734,9 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this.shockwaves = [];
         this.slashRibbons = [];
         this.chromatic = 0;
-        this.lagHp = [sim.players[0].hp, sim.players[1].hp];
-        for (let i = 0; i < 2; i++) {
+        this.lagHp = sim.players.map((pl) => pl.hp);
+        this.scarves = [];
+        for (let i = 0; i < sim.players.length; i++) {
           const p = sim.players[i];
           this.scarves[i] = Array.from({ length: 6 }, (_, idx) => ({
             x: p.x - p.facing * idx * 7,
@@ -1725,8 +1788,9 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
 
         this.chromatic = Math.max(0, this.chromatic - dt * 36);
 
-        for (let i = 0; i < 2; i++) {
+        for (let i = 0; i < sim.players.length; i++) {
           const hp = sim.players[i].hp;
+          if (this.lagHp[i] === undefined) this.lagHp[i] = hp;
           if (this.lagHp[i] < hp) this.lagHp[i] = hp;
           else if (this.lagHp[i] > hp) this.lagHp[i] = Math.max(hp, this.lagHp[i] - dt * 50);
 
@@ -1758,7 +1822,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
               angle: p.slashAngle,
               reach: p.slashCharged ? 108 : 90,
               charged: p.slashCharged,
-              color: p.id === 1 ? '#00f0ff' : '#ff1e7a',
+              color: fighterStyle(p.id).color,
               life: 0.42,
               maxLife: 0.42
             });
@@ -1801,13 +1865,16 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           }
         }
 
-        // Dynamic camera framing
-        const p1 = sim.players[0];
-        const p2 = sim.players[1];
+        // Dynamic camera framing (centroid of alive fighters + core)
         const c = sim.core;
-        let tx = p1.x * 0.36 + p2.x * 0.36 + c.x * 0.28;
-        let ty = p1.y * 0.35 + p2.y * 0.35 + c.y * 0.30;
-        const spread = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        const alivePs = sim.players.filter((pl) => pl.hp > 0);
+        const focusPs = alivePs.length ? alivePs : sim.players;
+        let cx = 0, cy = 0, minX = Infinity, maxX = -Infinity;
+        for (const pl of focusPs) { cx += pl.x; cy += pl.y; minX = Math.min(minX, pl.x); maxX = Math.max(maxX, pl.x); }
+        cx /= focusPs.length; cy /= focusPs.length;
+        let tx = cx * 0.72 + c.x * 0.28;
+        let ty = cy * 0.70 + c.y * 0.30;
+        const spread = maxX - minX;
         let tZoom = 1.035 - Math.min(0.035, (spread / 1000) * 0.035);
 
         if (sim.mode === 'ATTRACT') {
@@ -1815,9 +1882,9 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           ty = ARENA.HEIGHT * 0.5;
           tZoom = 1.0;
         } else if (sim.roundState === 'KO') {
-          const loser = p1.hp <= 0 ? p1 : p2;
-          tx = loser.x;
-          ty = loser.y - 20;
+          const champ = focusPs[0] || sim.players[0];
+          tx = champ.x;
+          ty = champ.y - 20;
           tZoom = 1.18;
         } else if (sim.hitstop > 0.02) {
           tx = c.x;
@@ -2056,9 +2123,9 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
 
       drawArena(ctx, sim) {
         const p1 = sim.players[0];
-        const p2 = sim.players[1];
-        this.drawPylon(ctx, ARENA.LEFT_WALL, '#00f0ff', p1.hp / p1.maxHp, p1.overdrive >= 100, sim.frame);
-        this.drawPylon(ctx, ARENA.RIGHT_WALL, '#ff1e7a', p2.hp / p2.maxHp, p2.overdrive >= 100, sim.frame);
+        const p2 = sim.players[sim.players.length - 1];
+        this.drawPylon(ctx, ARENA.LEFT_WALL, fighterStyle(p1.id).color, p1.hp / p1.maxHp, p1.overdrive >= 100, sim.frame);
+        this.drawPylon(ctx, ARENA.RIGHT_WALL, fighterStyle(p2.id).color, p2.hp / p2.maxHp, p2.overdrive >= 100, sim.frame);
 
         ctx.strokeStyle = 'rgba(0, 240, 255, 0.35)';
         ctx.lineWidth = 2;
@@ -2168,11 +2235,8 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       }
 
       drawShadows(ctx, sim) {
-        const list = [
-          { x: sim.players[0].x, y: sim.players[0].y, r: 24 },
-          { x: sim.players[1].x, y: sim.players[1].y, r: 24 },
-          { x: sim.core.x, y: sim.core.y, r: 18 }
-        ];
+        const list = sim.players.map((pl) => ({ x: pl.x, y: pl.y, r: 24 }));
+        list.push({ x: sim.core.x, y: sim.core.y, r: 18 });
         for (const e of list) {
           const d = Math.max(0, ARENA.FLOOR - e.y);
           const f = Math.max(0, 1 - d / 360);
@@ -2301,12 +2365,15 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       }
 
       drawFighters(ctx, sim, ghostPass) {
-        for (let i = 0; i < 2; i++) {
+        for (let i = 0; i < sim.players.length; i++) {
           const p = sim.players[i];
-          const isP1 = p.id === 1;
-          const primary = isP1 ? '#00f0ff' : '#ff1e7a';
-          const secondary = isP1 ? '#38bdf8' : '#fb923c';
-          const armorDark = isP1 ? '#091326' : '#1b0b18';
+          const isP1 = p.id % 2 === 1;
+          const style = fighterStyle(p.id);
+          const primary = style.color;
+          const secondary = style.secondary;
+          const armorDark = style.dark;
+          ctx.save();
+          if (p.hp <= 0) ctx.globalAlpha = 0.32;
 
           // 1. Dash Afterimages
           if (!ghostPass) {
@@ -2349,7 +2416,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           if (!ghostPass && p.overdrive >= 100) {
             ctx.save();
             const aura = ctx.createLinearGradient(0, 24, 0, -52);
-            aura.addColorStop(0, isP1 ? 'rgba(0, 240, 255, 0.36)' : 'rgba(255, 30, 122, 0.36)');
+            aura.addColorStop(0, style.glow);
             aura.addColorStop(1, 'rgba(255, 204, 0, 0)');
             ctx.fillStyle = aura;
             const sway = Math.sin(sim.frame * 0.25) * 4;
@@ -2431,7 +2498,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           ctx.stroke();
 
           // Shoulder Pauldron
-          ctx.fillStyle = isP1 ? '#112240' : '#2d1026';
+          ctx.fillStyle = style.armor;
           ctx.strokeStyle = secondary;
           ctx.lineWidth = 2;
           ctx.beginPath();
@@ -2519,6 +2586,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           }
 
           ctx.restore();
+          ctx.restore(); // dead-fade wrap
         }
       }
 
@@ -2671,14 +2739,22 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       }
 
       drawHUD(ctx, sim) {
-        this.drawFighterHUD(ctx, sim.players[0], 80, 24, 395, false, sim.scores[0], this.lagHp[0], sim.frame);
-        this.drawFighterHUD(ctx, sim.players[1], ARENA.WIDTH - 80 - 395, 24, 395, true, sim.scores[1], this.lagHp[1], sim.frame);
+        const n = sim.players.length;
+        if (n === 2) {
+          this.drawFighterHUD(ctx, sim.players[0], 80, 24, 395, false, sim.scores[0], this.lagHp[0], sim.frame);
+          this.drawFighterHUD(ctx, sim.players[1], ARENA.WIDTH - 80 - 395, 24, 395, true, sim.scores[1], this.lagHp[1], sim.frame);
+        } else {
+          const slotW = (ARENA.WIDTH - 120) / n;
+          for (let i = 0; i < n; i++) {
+            this.drawFighterHUD(ctx, sim.players[i], 60 + i * slotW, 18, slotW - 16, false, sim.scores[i], this.lagHp[i], sim.frame);
+          }
+        }
 
         ctx.save();
         ctx.textAlign = 'center';
         ctx.fillStyle = '#8a99b8';
         ctx.font = '11px "DotGothic16", sans-serif';
-        ctx.fillText(`ROUND ${sim.roundNumber}  •  FIRST TO 3`, ARENA.WIDTH * 0.5, 24);
+        ctx.fillText(`ROUND ${sim.roundNumber}  •  FIRST TO 3`, ARENA.WIDTH * 0.5, n === 2 ? 24 : 104);
 
         const kmh = Math.round(sim.core.speed * 0.28);
         const speedCol = sim.core.tier >= 4 ? '#ffcc00' : sim.core.tier === 3 ? '#ff1e7a' : sim.core.tier === 2 ? '#00f0ff' : '#ffffff';
@@ -2686,14 +2762,13 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         ctx.shadowColor = speedCol;
         ctx.shadowBlur = this.lowFx ? 0 : (sim.core.tier >= 2 ? 12 : 0);
         ctx.font = '22px "DotGothic16", sans-serif';
-        ctx.fillText(`${kmh} KM/H`, ARENA.WIDTH * 0.5, 48);
+        ctx.fillText(`${kmh} KM/H`, ARENA.WIDTH * 0.5, n === 2 ? 48 : 128);
         ctx.restore();
       }
 
       drawFighterHUD(ctx, p, x, y, width, flip, roundWins, lagHpVal, frame) {
-        const isP1 = p.id === 1;
-        const color = isP1 ? '#00f0ff' : '#ff1e7a';
-        const name = isP1 ? 'P1 AZURE RONIN' : 'P2 CRIMSON SHOGUN';
+        const color = fighterStyle(p.id).color;
+        const name = `P${p.id} ${fighterStyle(p.id).name}${p.hp <= 0 ? ' ✕' : ''}`;
         const hpRatio = Math.max(0, p.hp / p.maxHp);
         const lagRatio = Math.max(hpRatio, lagHpVal / p.maxHp);
 
@@ -2740,12 +2815,9 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         if (hpRatio < 0.28) {
           hpGrad.addColorStop(0, '#ff1e56');
           hpGrad.addColorStop(1, '#ffac41');
-        } else if (isP1) {
-          hpGrad.addColorStop(0, '#0284c7');
-          hpGrad.addColorStop(1, '#00f0ff');
         } else {
-          hpGrad.addColorStop(0, '#ff1e7a');
-          hpGrad.addColorStop(1, '#fb7185');
+          hpGrad.addColorStop(0, fighterStyle(p.id).secondary);
+          hpGrad.addColorStop(1, fighterStyle(p.id).color);
         }
         ctx.fillStyle = hpGrad;
         ctx.fillRect(fillX, y, fillW, 18);
@@ -2882,11 +2954,15 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       let netRole = null; // null | 'host' | 'guest'
       let netClient = null;
       let netRoom = null;
-      let remoteInput = {};
-      let lastHostInput = {};
-      let lastP1Input = {};
+      let remoteInputs = {};
+      let lastInputs = {};
+      let lastSentInputs = {};
       let netTick = 0;
-      let guestReady = false;
+      let mySlot = 1;
+      let presenceSlots = [];
+      let cpuFill = true;
+      let netConfig = { playerCount: 2, cpuSlots: [] };
+      let netAIs = {};
 
       const toastWrap = document.getElementById('toast-wrap');
       function showToast(msg, isErr) {
@@ -2916,7 +2992,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
               break;
             case 'CORE_HIT':
               sound.playCoreHit(data.tier, data.charged);
-              renderer.spawnSparks(data.x, data.y, data.player === 1 ? '#00f0ff' : '#ff1e7a', data.charged ? 44 : 26, data.charged ? 620 : 480);
+              renderer.spawnSparks(data.x, data.y, fighterStyle(data.player).color, data.charged ? 44 : 26, data.charged ? 620 : 480);
               renderer.spawnShockwave(data.x, data.y, '#ffffff', data.charged ? 150 : 105, 4);
               if (data.charged || data.tier >= 3) renderer.triggerChromatic(7 + data.tier * 2);
               break;
@@ -2928,11 +3004,11 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
               break;
             case 'DASH':
               sound.playDash();
-              renderer.spawnSparks(data.x, data.y, data.player === 1 ? '#00f0ff' : '#ff1e7a', 10, 240);
+              renderer.spawnSparks(data.x, data.y, fighterStyle(data.player).color, 10, 240);
               break;
             case 'OVERDRIVE':
               sound.playOverdrive();
-              renderer.spawnShockwave(data.x, data.y, data.player === 1 ? '#00f0ff' : '#ff1e7a', 240, 6);
+              renderer.spawnShockwave(data.x, data.y, fighterStyle(data.player).color, 240, 6);
               renderer.triggerChromatic(15);
               break;
             case 'DAMAGE':
@@ -2943,14 +3019,14 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
               break;
             case 'MATCH_OVER':
               touchLayer.classList.remove('active');
-              const winTitle = sim.winner === 1
-                ? 'AZURE RONIN WINS!'
-                : (sim.mode === '1P' ? `AI (${sim.aiDifficulty}) WINS!` : 'CRIMSON SHOGUN WINS!');
+              const winTitle = (sim.mode === '1P' && sim.winner !== 1)
+                ? `AI (${sim.aiDifficulty}) WINS!`
+                : `P${sim.winner} ${fighterStyle(sim.winner).name} WINS!`;
               document.getElementById('go-title').textContent = winTitle;
-              document.getElementById('go-score').textContent = `FINAL SCORE: ${sim.scores[0]} - ${sim.scores[1]}`;
+              document.getElementById('go-score').textContent = `FINAL SCORE: ${sim.scores.join(' - ')}`;
               document.getElementById('st-speed').textContent = `${sim.stats.peakCoreSpeed} KM/H`;
-              document.getElementById('st-parry').textContent = `${sim.stats.parries[0]} / ${sim.stats.parries[1]}`;
-              document.getElementById('st-dmg').textContent = `${sim.stats.damageDealt[0]} / ${sim.stats.damageDealt[1]}`;
+              document.getElementById('st-parry').textContent = sim.stats.parries.join(' / ');
+              document.getElementById('st-dmg').textContent = sim.stats.damageDealt.join(' / ');
               overlayGameOver.classList.remove('hidden');
               break;
           }
@@ -2978,7 +3054,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           case 'SLASH': sound.playSlash(data.charged); break;
           case 'CORE_HIT':
             sound.playCoreHit(data.tier, data.charged);
-            renderer.spawnSparks(data.x, data.y, data.player === 1 ? '#00f0ff' : '#ff1e7a', 26, 480);
+            renderer.spawnSparks(data.x, data.y, fighterStyle(data.player).color, 26, 480);
             renderer.spawnShockwave(data.x, data.y, '#ffffff', 105, 4);
             if (data.charged || data.tier >= 3) renderer.triggerChromatic(7 + data.tier * 2);
             break;
@@ -2990,11 +3066,11 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
             break;
           case 'DASH':
             sound.playDash();
-            renderer.spawnSparks(data.x, data.y, data.player === 1 ? '#00f0ff' : '#ff1e7a', 10, 240);
+            renderer.spawnSparks(data.x, data.y, fighterStyle(data.player).color, 10, 240);
             break;
           case 'OVERDRIVE':
             sound.playOverdrive();
-            renderer.spawnShockwave(data.x, data.y, data.player === 1 ? '#00f0ff' : '#ff1e7a', 240, 6);
+            renderer.spawnShockwave(data.x, data.y, fighterStyle(data.player).color, 240, 6);
             renderer.triggerChromatic(15);
             break;
           case 'DAMAGE':
@@ -3013,7 +3089,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         s.floatingTexts = JSON.parse(JSON.stringify(sim.floatingTexts));
         s.shake = sim.shake; s.flashAlpha = sim.flashAlpha; s.flashColor = sim.flashColor; s.hitstop = sim.hitstop;
         s.impacts = JSON.parse(JSON.stringify(sim.impacts));
-        netClient.send({ type: 'state', state: s, p1Input: lastP1Input });
+        netClient.send({ type: 'state', state: s, inputs: lastSentInputs });
       }
 
       const netStatusEl = document.getElementById('net-status');
@@ -3027,21 +3103,22 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
 
       function startNetMatch() {
         sound.unlock();
-        guestReady = false;
-        sim.resetMatch('NET', selectedDiff);
+        netAIs = {};
+        for (const slot of netConfig.cpuSlots) netAIs[slot] = new AIController(slot - 1, selectedDiff);
+        sim.resetMatch('NET', selectedDiff, netConfig.playerCount);
         renderer.resetFX(sim);
         overlayTitle.classList.add('hidden');
         overlayGameOver.classList.add('hidden');
         modalNet.classList.add('hidden');
         btnHome.style.display = 'flex';
         touchLayer.classList.add('active');
-        showToast(netRole === 'host' ? 'オンライン対戦開始！ あなたは P1 (AZURE)' : 'オンライン対戦開始！ あなたは P2 (CRIMSON)');
+        showToast(`オンライン乱戦開始！ あなたは P${mySlot} (${fighterStyle(mySlot).name}) / 全${netConfig.playerCount}人`);
         window.focus();
       }
 
       function teardownNet(silent) {
         if (netClient) { netClient.close(); netClient = null; }
-        netRole = null; netRoom = null; remoteInput = {}; lastHostInput = {}; guestReady = false;
+        netRole = null; netRoom = null; remoteInputs = {}; lastInputs = {}; presenceSlots = []; mySlot = 1; netConfig = { playerCount: 2, cpuSlots: [] }; netAIs = {};
         document.getElementById('room-info').classList.remove('show');
         document.getElementById('net-lobby').style.display = '';
         if (netLabel) netLabel.textContent = 'ONLINE';
@@ -3051,13 +3128,21 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       }
 
       function handleNetMessage(m) {
+        if (m.type === 'welcome') { mySlot = m.slot || 1; return; }
         if (m.type === 'presence') {
+          presenceSlots = m.slots || [];
           if (netRole === 'host') {
-            if (m.count >= 2) setNetStatus('<b>対戦相手が接続しました。</b> まもなく開始できます');
-            else setNetStatus('相手の参加を待っています <span class="wait-dots"><span></span><span></span><span></span></span>');
+            const sb = document.getElementById('btn-net-start');
+            if (m.count >= 2) {
+              if (sb) { sb.style.display = ''; sb.classList.add('pulse-gold'); }
+              setNetStatus(`<b>参加者 ${m.count}/6 人。</b> START DUEL で開始できます（コードを共有すれば最大6人まで参加可能）`);
+            } else {
+              if (sb) sb.style.display = 'none';
+              setNetStatus('相手の参加を待っています <span class="wait-dots"><span></span><span></span><span></span></span>');
+            }
           } else if (netRole === 'guest') {
-            if (m.count >= 2) { setNetStatus('<b>ホストに接続しました。</b> 開始を待っています…'); netClient.send({ type: 'signal', signal: 'ready' }); }
-            else setNetStatus('ルームに接続しました。ホストを待っています…');
+            setNetStatus(`<b>接続しました（あなたは P${mySlot}）。</b> 参加者 ${m.count}/6 人。ホストの開始を待っています…`);
+            netClient.send({ type: 'signal', signal: 'ready' });
           }
           return;
         }
@@ -3067,33 +3152,51 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           return;
         }
         if (m.type === 'peer_left') {
-          showToast('対戦相手が切断しました', true);
-          if (sim.mode === 'NET') { teardownNet(true); goTitle(); } else { teardownNet(); }
+          if (m.role === 'host') {
+            showToast('ホストが切断しました', true);
+            if (sim.mode === 'NET') { teardownNet(true); goTitle(); } else { teardownNet(); }
+          } else if (netRole === 'host' && sim.mode === 'NET' && m.slot) {
+            if (!netConfig.cpuSlots.includes(m.slot)) {
+              netConfig.cpuSlots.push(m.slot);
+              netAIs[m.slot] = new AIController(m.slot - 1, selectedDiff);
+            }
+            showToast(`P${m.slot} が切断 → CPUが引き継ぎます`, true);
+          } else if (sim.mode !== 'NET') {
+            showToast(`P${m.slot || '?'} が退出しました`);
+          }
           return;
         }
-        if (m.type === 'input' && netRole === 'host') { remoteInput = m.input || {}; return; }
+        if (m.type === 'input' && netRole === 'host') { remoteInputs[m.slot || 2] = m.input || {}; return; }
         if (m.type === 'state' && netRole === 'guest') {
           if (sim.mode === 'NET') {
             sim.loadState(m.state);
-            if (m.p1Input) lastHostInput = m.p1Input;
+            if (m.inputs) lastInputs = m.inputs;
           }
           return;
         }
         if (m.type === 'fx' && netRole === 'guest') { applyRemoteFx(m.event, m.data); return; }
         if (m.type === 'signal') {
           if (m.signal === 'ready' && netRole === 'host') {
-            guestReady = true;
             const sb = document.getElementById('btn-net-start');
             if (sb) { sb.style.display = ''; sb.classList.add('pulse-gold'); }
-            setNetStatus('<b>対戦相手の準備ができました！</b> START DUEL を押してください');
           } else if (m.signal === 'start' && netRole === 'guest') {
             if (m.diff) selectedDiff = m.diff;
+            netConfig = { playerCount: m.playerCount || 2, cpuSlots: m.cpuSlots || [] };
             startNetMatch();
           } else if (m.signal === 'rematch') {
+            if (m.playerCount) netConfig = { playerCount: m.playerCount, cpuSlots: m.cpuSlots || [] };
             startNetMatch();
           } else if (m.signal === 'leave') {
-            showToast('対戦相手が退出しました', true);
-            teardownNet(true); goTitle();
+            if ((m.slot || 0) === 1) {
+              showToast('ホストが退出しました', true);
+              teardownNet(true); goTitle();
+            } else if (netRole === 'host' && sim.mode === 'NET' && m.slot) {
+              if (!netConfig.cpuSlots.includes(m.slot)) {
+                netConfig.cpuSlots.push(m.slot);
+                netAIs[m.slot] = new AIController(m.slot - 1, selectedDiff);
+              }
+              showToast(`P${m.slot} が退出 → CPUが引き継ぎます`, true);
+            }
           }
           return;
         }
@@ -3106,6 +3209,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         document.getElementById('room-info').classList.add('show');
         document.getElementById('room-code-big').textContent = room;
         document.getElementById('btn-net-start').style.display = 'none';
+        document.getElementById('btn-cpu-fill').style.display = role === 'host' ? '' : 'none';
         setNetStatus('接続中 <span class="wait-dots"><span></span><span></span><span></span></span>');
         netClient = new NetClient(room, role, {
           onMessage: handleNetMessage,
@@ -3122,10 +3226,14 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         netClient.connect();
       }
 
-      function launchMatch(mode) {
+      let aiRoster = {};
+      function launchMatch(mode, playerCount) {
         sound.unlock();
-        aiP2 = new AIController(1, selectedDiff);
-        sim.resetMatch(mode, selectedDiff);
+        const n = playerCount || 2;
+        aiRoster = {};
+        for (let i = 1; i < n; i++) aiRoster[i] = new AIController(i, selectedDiff);
+        aiP2 = aiRoster[1] || new AIController(1, selectedDiff);
+        sim.resetMatch(mode, selectedDiff, n);
         renderer.resetFX(sim);
 
         overlayTitle.classList.add('hidden');
@@ -3137,7 +3245,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       }
 
       function goTitle() {
-        if (netClient && sim.mode === 'NET') netClient.send({ type: 'signal', signal: 'leave' });
+        if (netClient && sim.mode === 'NET') netClient.send({ type: 'signal', signal: 'leave', slot: mySlot });
         if (netRole) teardownNet(true);
         aiP1 = new AIController(0, 'VETERAN');
         aiP2 = new AIController(1, 'VETERAN');
@@ -3167,13 +3275,14 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       };
 
       bindInstant(document.getElementById('btn-vs-cpu'), () => launchMatch('1P'));
+      bindInstant(document.getElementById('btn-vs-ffa'), () => launchMatch('FFA', 4));
       bindInstant(document.getElementById('btn-vs-2p'), () => launchMatch('2P'));
       bindInstant(document.getElementById('btn-rematch'), () => {
         if (sim.mode === 'NET') {
-          if (netClient) netClient.send({ type: 'signal', signal: 'rematch' });
+          if (netClient) netClient.send({ type: 'signal', signal: 'rematch', playerCount: netConfig.playerCount, cpuSlots: netConfig.cpuSlots });
           startNetMatch();
         } else {
-          launchMatch(sim.mode === 'ATTRACT' ? '1P' : sim.mode);
+          launchMatch(sim.mode === 'ATTRACT' ? '1P' : sim.mode, sim.playerCount);
         }
       });
       bindInstant(document.getElementById('btn-to-title'), goTitle);
@@ -3207,14 +3316,24 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
         showToast(`ルームコード ${code} をコピーしました`);
       });
+      bindInstant(document.getElementById('btn-cpu-fill'), () => {
+        cpuFill = !cpuFill;
+        document.getElementById('btn-cpu-fill').textContent = cpuFill ? '🤖 CPU補充 ON' : '🤖 CPU補充 OFF';
+        showToast(cpuFill ? '人数が足りない分はCPUが補充して4人乱戦になります' : '参加者だけで対戦します');
+      });
       bindInstant(document.getElementById('btn-net-start'), () => {
         if (netRole === 'host' && netClient) {
-          netClient.send({ type: 'signal', signal: 'start', diff: selectedDiff });
+          const humans = presenceSlots.length ? presenceSlots : [1];
+          const total = Math.min(6, cpuFill ? Math.max(4, humans.length) : humans.length);
+          const cpuSlots = [];
+          for (let s = 1; s <= total; s++) if (!humans.includes(s)) cpuSlots.push(s);
+          netConfig = { playerCount: total, cpuSlots };
+          netClient.send({ type: 'signal', signal: 'start', diff: selectedDiff, playerCount: total, cpuSlots });
           startNetMatch();
         }
       });
       bindInstant(document.getElementById('btn-net-cancel'), () => {
-        if (netClient) netClient.send({ type: 'signal', signal: 'leave' });
+        if (netClient) netClient.send({ type: 'signal', signal: 'leave', slot: mySlot });
         teardownNet();
         showToast('オンライン接続を終了しました');
       });
@@ -3438,39 +3557,50 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           acc += frameDt;
 
           while (acc >= CFG.FIXED_DT) {
-            let p1In, p2In;
             if (sim.mode === 'NET') {
+              const n = netConfig.playerCount;
+              const inputs = [];
               if (netRole === 'host') {
-                p1In = readP1();
-                lastP1Input = p1In;
-                p2In = remoteInput;
-                sim.step(CFG.FIXED_DT, p1In, p2In);
+                lastSentInputs = {};
+                for (let slot = 1; slot <= n; slot++) {
+                  let inp;
+                  if (slot === 1) inp = readP1();
+                  else if (netConfig.cpuSlots.includes(slot)) inp = netAIs[slot] ? netAIs[slot].getInput(sim) : {};
+                  else inp = remoteInputs[slot] || {};
+                  inputs.push(inp);
+                  lastSentInputs[slot] = inp;
+                }
+                sim.step(CFG.FIXED_DT, inputs);
                 netTick++;
                 if (netTick % 2 === 0) sendNetState();
               } else {
                 const myIn = readP1();
-                if (sim.frame % 2 === 0 && netClient) netClient.send({ type: 'input', input: myIn });
-                sim.step(CFG.FIXED_DT, lastHostInput, myIn);
+                if (sim.frame % 2 === 0 && netClient) netClient.send({ type: 'input', slot: mySlot, input: myIn });
+                for (let slot = 1; slot <= n; slot++) {
+                  inputs.push(slot === mySlot ? myIn : (lastInputs[slot] || {}));
+                }
+                sim.step(CFG.FIXED_DT, inputs);
               }
               acc -= CFG.FIXED_DT;
               continue;
             }
+            let inputs;
             if (sim.mode === 'ATTRACT') {
-              p1In = aiP1.getInput(sim);
-              p2In = aiP2.getInput(sim);
-            } else if (sim.mode === '1P') {
-              p1In = readP1();
-              p2In = aiP2.getInput(sim);
+              inputs = [aiP1.getInput(sim), aiP2.getInput(sim)];
+            } else if (sim.mode === '1P' || sim.mode === 'FFA') {
+              inputs = [readP1()];
+              for (let i = 1; i < sim.players.length; i++) {
+                inputs.push(aiRoster[i] ? aiRoster[i].getInput(sim) : {});
+              }
             } else {
-              p1In = readP1();
-              p2In = readP2();
+              inputs = [readP1(), readP2()];
             }
 
             if (window.CloudflareNetBridge.transport && typeof window.CloudflareNetBridge.transport.sendInput === 'function') {
-              window.CloudflareNetBridge.transport.sendInput(sim.frame, p1In);
+              window.CloudflareNetBridge.transport.sendInput(sim.frame, inputs[0]);
             }
 
-            sim.step(CFG.FIXED_DT, p1In, p2In);
+            sim.step(CFG.FIXED_DT, inputs);
             acc -= CFG.FIXED_DT;
           }
 
