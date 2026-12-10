@@ -1,10 +1,16 @@
-// VORTEX DUEL: OVERBLADE — online room relay (Cloudflare Durable Objects)
-// One DuelRoom per room code, up to 6 players. The room is a dumb relay: it
-// assigns player slots (host = P1, guests = P2..P6), forwards inputs, state
-// snapshots, FX events and signals between everyone, and answers pings itself
-// so latency can be shown. Game logic lives entirely on the host.
+// VORTEX DUEL: OVERBLADE — online backend (Cloudflare Durable Objects)
+// - DuelRoom: one per room code, up to 6 players. Dumb relay: assigns slots
+//   (host = P1, guests = P2..P6), forwards inputs/state/FX/signals, answers
+//   pings. Game logic lives entirely on the host.
+// - Matchmaker: random-match queue. Forms a match of up to 4 (closest ratings
+//   to the longest-waiting player), or starts with 2-3 after a short wait.
+// - Ratings: persistent Elo ratings keyed by a client-generated player id.
+//   Results are reported by the match host (casual rating; no server sim).
 
 const MAX_PLAYERS = 6;
+const MATCH_TARGET = 4;
+const MATCH_WAIT_MS = 8000;
+const ROOM_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 function json(obj, status) {
   return new Response(JSON.stringify(obj), {
@@ -13,13 +19,29 @@ function json(obj, status) {
   });
 }
 
+function roomCode() {
+  let s = "";
+  const buf = new Uint8Array(6);
+  crypto.getRandomValues(buf);
+  for (const b of buf) s += ROOM_CHARS[b % ROOM_CHARS.length];
+  return s;
+}
+
+function cleanName(name) {
+  return String(name || "").replace(/[<>&"']/g, "").trim().slice(0, 16) || "RONIN";
+}
+
+function validPid(pid) {
+  return /^[A-Za-z0-9-]{8,64}$/.test(pid || "");
+}
+
+// ---------------------------------------------------------------- DuelRoom
 export class DuelRoom {
   constructor(state, env) {
     this.state = state;
     this.env = env;
   }
 
-  // Sockets that are actually open (closing ones may still be listed).
   peers() {
     return this.state.getWebSockets().filter((ws) => ws.readyState === 1);
   }
@@ -70,8 +92,6 @@ export class DuelRoom {
     const client = pair[0];
     const server = pair[1];
 
-    // Role / capacity checks happen after accept so the client gets a real
-    // protocol message instead of a bare handshake failure.
     const taken = this.roster();
     const hostTaken = role === "host" && taken.includes(1);
     let slot = 0;
@@ -100,7 +120,6 @@ export class DuelRoom {
       try { ws.send(JSON.stringify({ type: "pong", t: m.t })); } catch (e) {}
       return;
     }
-    // Everything else is relayed verbatim to the other players.
     this.broadcast(ws, typeof message === "string" ? message : new TextDecoder().decode(message));
   }
 
@@ -119,6 +138,209 @@ export class DuelRoom {
   }
 }
 
+// ---------------------------------------------------------------- Ratings
+export class Ratings {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+  }
+
+  async getPlayer(pid, name) {
+    let p = await this.state.storage.get("p:" + pid);
+    if (!p) {
+      p = { name: cleanName(name), rating: 1500, games: 0, wins: 0 };
+      await this.state.storage.put("p:" + pid, p);
+    } else if (name && cleanName(name) !== p.name) {
+      p.name = cleanName(name);
+      await this.state.storage.put("p:" + pid, p);
+    }
+    return p;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/rating") {
+      const pid = url.searchParams.get("pid");
+      if (!validPid(pid)) return json({ error: "bad pid" }, 400);
+      const p = await this.getPlayer(pid, url.searchParams.get("name"));
+      return json({ pid, ...p });
+    }
+
+    if (url.pathname === "/leaderboard") {
+      const all = await this.state.storage.list({ prefix: "p:" });
+      const rows = [...all.entries()]
+        .map(([key, p]) => ({ pid: key.slice(2), name: p.name, rating: p.rating, games: p.games, wins: p.wins }))
+        .filter((r) => r.games > 0)
+        .sort((a, b) => b.rating - a.rating)
+        .slice(0, 10);
+      return json({ leaderboard: rows });
+    }
+
+    if (url.pathname === "/result" && request.method === "POST") {
+      let body = null;
+      try { body = await request.json(); } catch (e) {}
+      if (!body || !body.matchId || !Array.isArray(body.players)) return json({ error: "bad body" }, 400);
+      const players = body.players.filter((p) => validPid(p.pid) && Number.isFinite(p.score));
+      const pids = new Set(players.map((p) => p.pid));
+      if (players.length < 2 || players.length > MAX_PLAYERS || pids.size !== players.length) {
+        return json({ error: "bad players" }, 400);
+      }
+      const maxScore = Math.max(...players.map((p) => p.score));
+      if (maxScore < 3 || players.filter((p) => p.score === maxScore).length !== 1) {
+        return json({ error: "no winner" }, 400);
+      }
+      const seenKey = "match:" + String(body.matchId).slice(0, 80);
+      if (await this.state.storage.get(seenKey)) return json({ error: "duplicate" }, 409);
+      await this.state.storage.put(seenKey, Date.now());
+
+      const records = [];
+      for (const p of players) {
+        records.push({ pid: p.pid, score: p.score, ...(await this.getPlayer(p.pid, p.name)) });
+      }
+      // Multiplayer Elo via pairwise decomposition, normalized by (n - 1).
+      const n = records.length;
+      const deltas = records.map(() => 0);
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) {
+          const expI = 1 / (1 + Math.pow(10, (records[j].rating - records[i].rating) / 400));
+          const actI = records[i].score > records[j].score ? 1 : records[i].score < records[j].score ? 0 : 0.5;
+          const kI = records[i].games < 10 ? 40 : 32;
+          const kJ = records[j].games < 10 ? 40 : 32;
+          deltas[i] += (kI * (actI - expI)) / (n - 1);
+          deltas[j] += (kJ * ((1 - actI) - (1 - expI))) / (n - 1);
+        }
+      }
+      const results = [];
+      for (let i = 0; i < n; i++) {
+        const r = records[i];
+        const delta = Math.round(deltas[i]);
+        r.rating += delta;
+        r.games += 1;
+        if (r.score === maxScore) r.wins += 1;
+        await this.state.storage.put("p:" + r.pid, {
+          name: r.name, rating: r.rating, games: r.games, wins: r.wins,
+        });
+        results.push({ pid: r.pid, name: r.name, rating: r.rating, delta });
+      }
+      return json({ ok: true, results });
+    }
+
+    return json({ error: "not found" }, 404);
+  }
+}
+
+// ---------------------------------------------------------------- Matchmaker
+export class Matchmaker {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+  }
+
+  entries() {
+    return this.state.getWebSockets()
+      .filter((ws) => ws.readyState === 1)
+      .map((ws) => ({ ws, ...(ws.deserializeAttachment() || {}) }))
+      .filter((e) => e.pid)
+      .sort((a, b) => a.joinedAt - b.joinedAt);
+  }
+
+  sendQueue() {
+    const list = this.entries();
+    for (const e of list) {
+      try { e.ws.send(JSON.stringify({ type: "queue", waiting: list.length })); } catch (err) {}
+    }
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (request.headers.get("Upgrade") !== "websocket") {
+      return new Response("expected websocket", { status: 426 });
+    }
+    const pid = url.searchParams.get("pid");
+    const name = cleanName(url.searchParams.get("name"));
+    if (!validPid(pid)) return json({ error: "bad pid" }, 400);
+
+    // Rating comes from the server record, never from the client.
+    let rating = 1500;
+    try {
+      const stub = this.env.RATINGS.get(this.env.RATINGS.idFromName("global"));
+      const res = await stub.fetch("http://ratings/rating?pid=" + encodeURIComponent(pid) +
+        "&name=" + encodeURIComponent(name));
+      const data = await res.json();
+      if (data && Number.isFinite(data.rating)) rating = data.rating;
+    } catch (e) {}
+
+    // One queue slot per player: drop any previous connection.
+    for (const e of this.entries()) {
+      if (e.pid === pid) { try { e.ws.close(4000, "replaced"); } catch (err) {} }
+    }
+
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    this.state.acceptWebSocket(server, ["queue"]);
+    server.serializeAttachment({ pid, name, rating, joinedAt: Date.now() });
+
+    this.sendQueue();
+    this.checkMatches();
+    await this.state.storage.setAlarm(Date.now() + 2000);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  checkMatches() {
+    for (;;) {
+      const list = this.entries();
+      if (list.length < 2) return;
+      const anchor = list[0];
+      const waited = Date.now() - anchor.joinedAt;
+      let group = null;
+      if (list.length >= MATCH_TARGET) {
+        const others = list.slice(1)
+          .sort((a, b) => Math.abs(a.rating - anchor.rating) - Math.abs(b.rating - anchor.rating))
+          .slice(0, MATCH_TARGET - 1);
+        group = [anchor, ...others];
+      } else if (waited >= MATCH_WAIT_MS) {
+        group = list;
+      } else {
+        return;
+      }
+      const room = roomCode();
+      const players = group.map((e) => ({ pid: e.pid, name: e.name, rating: e.rating }));
+      group.forEach((e, i) => {
+        try {
+          e.ws.send(JSON.stringify({
+            type: "matched",
+            room,
+            role: i === 0 ? "host" : "guest",
+            players,
+          }));
+        } catch (err) {}
+        try { e.ws.close(1000, "matched"); } catch (err) {}
+      });
+      this.sendQueue();
+    }
+  }
+
+  async alarm() {
+    this.checkMatches();
+    if (this.entries().length > 0) {
+      this.sendQueue();
+      await this.state.storage.setAlarm(Date.now() + 2000);
+    }
+  }
+
+  async webSocketClose() {
+    this.sendQueue();
+    this.checkMatches();
+  }
+
+  async webSocketError() {
+    this.sendQueue();
+  }
+}
+
+// ---------------------------------------------------------------- Worker
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -128,6 +350,16 @@ export default {
       if (!/^[A-Z0-9]{4,8}$/.test(room)) return json({ error: "bad room code" }, 400);
       const stub = env.DUEL_ROOMS.get(env.DUEL_ROOMS.idFromName(room));
       return stub.fetch(request);
+    }
+    if (url.pathname === "/matchmake") {
+      const stub = env.MATCHMAKER.get(env.MATCHMAKER.idFromName("global"));
+      return stub.fetch(request);
+    }
+    if (url.pathname === "/api/rating" || url.pathname === "/api/leaderboard" || url.pathname === "/api/result") {
+      const stub = env.RATINGS.get(env.RATINGS.idFromName("global"));
+      const inner = new URL(request.url);
+      inner.pathname = url.pathname.replace("/api", "");
+      return stub.fetch(new Request(inner.toString(), request));
     }
     return env.ASSETS.fetch(request);
   },
