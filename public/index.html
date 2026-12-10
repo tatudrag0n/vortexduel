@@ -6,7 +6,7 @@
   <title>VORTEX DUEL: OVERBLADE — REMASTERED EDITION</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Noto+Sans+JP:wght@500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
   <style>
     :root {
       --bg-void: #0d1730;
@@ -541,9 +541,28 @@
       .util-btn, .overlay, .modal-wrap { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
       .overlay { background: radial-gradient(circle at center, rgba(16, 26, 52, 0.55) 0%, rgba(8, 14, 30, 0.88) 100%); }
     }
+
+    /* ===== ROUND 8: pixel-art UI ===== */
+    body.pixel-on { font-family: 'DotGothic16', 'Noto Sans JP', sans-serif; }
+    body.pixel-on h1.title, body.pixel-on .mode-panel h2, body.pixel-on .online-panel h2,
+    body.pixel-on .start-btn, body.pixel-on .util-btn, body.pixel-on .badge,
+    body.pixel-on .subtitle, body.pixel-on .room-code-big { font-family: 'DotGothic16', sans-serif; letter-spacing: .04em; }
+    body.pixel-on .card, body.pixel-on .mode-panel, body.pixel-on .online-panel,
+    body.pixel-on .controls-box, body.pixel-on .modal-card, body.pixel-on .stat-tile {
+      border-radius: 4px; border-width: 2px; box-shadow: 6px 6px 0 rgba(0,0,0,.55);
+    }
+    body.pixel-on .start-btn, body.pixel-on .util-btn, body.pixel-on .diff-btn, body.pixel-on .room-input {
+      border-radius: 3px; box-shadow: 3px 3px 0 rgba(0,0,0,.5);
+    }
+    body.pixel-on canvas#arena { image-rendering: pixelated; image-rendering: crisp-edges; }
+    body.pixel-on #game-container::after {
+      content: ""; position: absolute; inset: 0; z-index: 15; pointer-events: none;
+      background: repeating-linear-gradient(0deg, rgba(0,0,0,0.13) 0, rgba(0,0,0,0.13) 1px, transparent 1px, transparent 3px);
+    }
+    body.pixel-on .stick-base, body.pixel-on .stick-knob, body.pixel-on .t-act, body.pixel-on .t-move { border-radius: 6px; }
   </style>
 </head>
-<body>
+<body class="pixel-on">
   <div id="game-container">
     <canvas id="arena"></canvas>
 
@@ -551,6 +570,7 @@
     <div class="top-bar">
       <button id="btn-home" class="util-btn" style="display:none;">⌂ TITLE</button>
       <button id="btn-net" class="util-btn"><span class="status-dot" id="net-dot"></span><span id="net-label">ONLINE</span></button>
+      <button id="btn-pixel" class="util-btn">🕹 PIXEL ON</button>
       <button id="btn-touch" class="util-btn">🎮 TOUCH</button>
       <button id="btn-sound" class="util-btn">🔊 SFX ON</button>
     </div>
@@ -1623,6 +1643,12 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this._bgGrad = null;
         this._vigGrad = null;
         this._floorGrad = null;
+        this.pixelMode = true;
+        this.pixelSize = 4;
+        this.buf = document.createElement('canvas');
+        this.buf.width = Math.floor(ARENA.WIDTH / this.pixelSize);
+        this.buf.height = Math.floor(ARENA.HEIGHT / this.pixelSize);
+        this.bufCtx = this.buf.getContext('2d');
 
         for (let i = 0; i < (this.lowFx ? 16 : 40); i++) {
           this.embers.push({
@@ -1810,42 +1836,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         this.cam.zoom += (tZoom - this.cam.zoom) * lerp;
       }
 
-      render(sim, dt) {
-        this.updateFX(sim, dt);
-
-        // Adaptive resolution: if frames run long, render fewer pixels
-        // (the single biggest mobile win); recover when there is headroom.
-        this.frameEma = this.frameEma * 0.95 + (dt * 1000) * 0.05;
-        if (++this.frameCount >= 90) {
-          this.frameCount = 0;
-          if (this.frameEma > 20 && this.renderScale > 0.55) this.renderScale = Math.max(0.55, this.renderScale - 0.15);
-          else if (this.frameEma < 11.5 && this.renderScale < 1) this.renderScale = Math.min(1, this.renderScale + 0.1);
-        }
-        const dpr = Math.min(window.devicePixelRatio || 1, 2) * this.renderScale;
-        const rect = this.canvas.getBoundingClientRect();
-        const targetW = Math.max(300, Math.floor(rect.width * dpr));
-        const targetH = Math.max(200, Math.floor(rect.height * dpr));
-        if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
-          this.canvas.width = targetW;
-          this.canvas.height = targetH;
-        }
-
-        const ctx = this.ctx;
-        ctx.save();
-        ctx.fillStyle = '#101c3a';
-        ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-
-        const scale = Math.min(this.canvas.width / ARENA.WIDTH, this.canvas.height / ARENA.HEIGHT);
-        const offX = (this.canvas.width - ARENA.WIDTH * scale) * 0.5;
-        const offY = (this.canvas.height - ARENA.HEIGHT * scale) * 0.5;
-
-        ctx.translate(offX, offY);
-        ctx.scale(scale, scale);
-
-        ctx.beginPath();
-        ctx.rect(0, 0, ARENA.WIDTH, ARENA.HEIGHT);
-        ctx.clip();
-
+      drawWorld(ctx, sim) {
         // Camera space
         ctx.save();
         ctx.translate(ARENA.WIDTH * 0.5, ARENA.HEIGHT * 0.5);
@@ -1882,6 +1873,67 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         }
 
         ctx.restore(); // End world space
+      }
+
+      render(sim, dt) {
+        this.updateFX(sim, dt);
+
+        // Adaptive resolution: if frames run long, render fewer pixels
+        // (the single biggest mobile win); recover when there is headroom.
+        this.frameEma = this.frameEma * 0.95 + (dt * 1000) * 0.05;
+        if (++this.frameCount >= 90) {
+          this.frameCount = 0;
+          if (this.frameEma > 20 && this.renderScale > 0.55) this.renderScale = Math.max(0.55, this.renderScale - 0.15);
+          else if (this.frameEma < 11.5 && this.renderScale < 1) this.renderScale = Math.min(1, this.renderScale + 0.1);
+        }
+        const dpr = Math.min(window.devicePixelRatio || 1, 2) * this.renderScale;
+        const rect = this.canvas.getBoundingClientRect();
+        const targetW = Math.max(300, Math.floor(rect.width * dpr));
+        const targetH = Math.max(200, Math.floor(rect.height * dpr));
+        if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+          this.canvas.width = targetW;
+          this.canvas.height = targetH;
+        }
+
+        const ctx = this.ctx;
+        ctx.save();
+        ctx.fillStyle = '#101c3a';
+        ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+        const scale = Math.min(this.canvas.width / ARENA.WIDTH, this.canvas.height / ARENA.HEIGHT);
+        const offX = (this.canvas.width - ARENA.WIDTH * scale) * 0.5;
+        const offY = (this.canvas.height - ARENA.HEIGHT * scale) * 0.5;
+
+        if (this.pixelMode) {
+          // Render the world at 1/4 resolution, then blit it up unsmoothed:
+          // chunky pixels for the arena, crisp HUD drawn afterwards.
+          const bctx = this.bufCtx;
+          bctx.setTransform(1, 0, 0, 1, 0, 0);
+          bctx.fillStyle = '#101c3a';
+          bctx.fillRect(0, 0, this.buf.width, this.buf.height);
+          bctx.save();
+          bctx.scale(1 / this.pixelSize, 1 / this.pixelSize);
+          bctx.beginPath();
+          bctx.rect(0, 0, ARENA.WIDTH, ARENA.HEIGHT);
+          bctx.clip();
+          this.drawWorld(bctx, sim);
+          bctx.restore();
+
+          ctx.translate(offX, offY);
+          ctx.scale(scale, scale);
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(this.buf, 0, 0, ARENA.WIDTH, ARENA.HEIGHT);
+          ctx.beginPath();
+          ctx.rect(0, 0, ARENA.WIDTH, ARENA.HEIGHT);
+          ctx.clip();
+        } else {
+          ctx.translate(offX, offY);
+          ctx.scale(scale, scale);
+          ctx.beginPath();
+          ctx.rect(0, 0, ARENA.WIDTH, ARENA.HEIGHT);
+          ctx.clip();
+          this.drawWorld(ctx, sim);
+        }
 
         if (sim.mode !== 'ATTRACT') {
           this.drawHUD(ctx, sim);
@@ -2607,7 +2659,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
           ctx.save();
           ctx.translate(ft.x, ft.y);
           ctx.scale(pop, pop);
-          ctx.font = '900 19px Orbitron, Noto Sans JP, sans-serif';
+          ctx.font = '19px "DotGothic16", Orbitron, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillStyle = ft.color;
           ctx.shadowColor = '#000000';
@@ -2625,7 +2677,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         ctx.save();
         ctx.textAlign = 'center';
         ctx.fillStyle = '#8a99b8';
-        ctx.font = '800 10px Orbitron, sans-serif';
+        ctx.font = '11px "DotGothic16", sans-serif';
         ctx.fillText(`ROUND ${sim.roundNumber}  •  FIRST TO 3`, ARENA.WIDTH * 0.5, 24);
 
         const kmh = Math.round(sim.core.speed * 0.28);
@@ -2633,7 +2685,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         ctx.fillStyle = speedCol;
         ctx.shadowColor = speedCol;
         ctx.shadowBlur = this.lowFx ? 0 : (sim.core.tier >= 2 ? 12 : 0);
-        ctx.font = '900 21px Orbitron, sans-serif';
+        ctx.font = '22px "DotGothic16", sans-serif';
         ctx.fillText(`${kmh} KM/H`, ARENA.WIDTH * 0.5, 48);
         ctx.restore();
       }
@@ -2646,7 +2698,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         const lagRatio = Math.max(hpRatio, lagHpVal / p.maxHp);
 
         ctx.save();
-        ctx.font = '800 12px Orbitron, sans-serif';
+        ctx.font = '13px "DotGothic16", sans-serif';
         ctx.fillStyle = color;
         ctx.textAlign = flip ? 'right' : 'left';
         ctx.fillText(name, flip ? x + width : x, y - 6);
@@ -2723,7 +2775,7 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         ctx.fillRect(flip ? odX + odW * (1 - odRatio) : odX, y + 22, odW * odRatio, 7);
 
         if (odReady) {
-          ctx.font = '900 10px Orbitron, sans-serif';
+          ctx.font = '11px "DotGothic16", sans-serif';
           ctx.fillStyle = '#ffcc00';
           ctx.textAlign = flip ? 'left' : 'right';
           ctx.fillText('OVERDRIVE READY!', flip ? x : x + width, y + 30);
@@ -3167,6 +3219,13 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
         showToast('オンライン接続を終了しました');
       });
 
+      bindInstant(document.getElementById('btn-pixel'), () => {
+        renderer.pixelMode = !renderer.pixelMode;
+        document.body.classList.toggle('pixel-on', renderer.pixelMode);
+        document.getElementById('btn-pixel').textContent = renderer.pixelMode ? '🕹 PIXEL ON' : '🕹 PIXEL OFF';
+        showToast(renderer.pixelMode ? 'ピクセル表示 ON' : 'ピクセル表示 OFF');
+      });
+
       bindInstant(document.getElementById('btn-touch'), () => {
         touchLayer.classList.toggle('active');
         showToast(touchLayer.classList.contains('active') ? 'タッチボタンを表示しました' : 'タッチボタンを隠しました');
@@ -3431,5 +3490,6 @@ ws.send(JSON.stringify({ type: "state", state, p1Input }));  // host -> guest (3
       initGame();
     }
   </script>
+<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "2ebbe5653b6d48cbb2184d3127fb109c"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>
