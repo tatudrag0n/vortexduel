@@ -1,7 +1,10 @@
 // VORTEX DUEL: OVERBLADE — online room relay (Cloudflare Durable Objects)
-// One DuelRoom per room code. The room is a dumb relay: it forwards inputs,
-// state snapshots, FX events and signals between the two players, and answers
-// pings itself so latency can be shown. Game logic lives entirely on the host.
+// One DuelRoom per room code, up to 6 players. The room is a dumb relay: it
+// assigns player slots (host = P1, guests = P2..P6), forwards inputs, state
+// snapshots, FX events and signals between everyone, and answers pings itself
+// so latency can be shown. Game logic lives entirely on the host.
+
+const MAX_PLAYERS = 6;
 
 function json(obj, status) {
   return new Response(JSON.stringify(obj), {
@@ -16,8 +19,22 @@ export class DuelRoom {
     this.env = env;
   }
 
+  // Sockets that are actually open (closing ones may still be listed).
   peers() {
-    return this.state.getWebSockets();
+    return this.state.getWebSockets().filter((ws) => ws.readyState === 1);
+  }
+
+  slotOf(ws) {
+    const tag = this.state.getTags(ws).find((t) => t.startsWith("slot:"));
+    return tag ? Number(tag.slice(5)) : 0;
+  }
+
+  roleOf(ws) {
+    return this.state.getTags(ws).includes("host") ? "host" : "guest";
+  }
+
+  roster() {
+    return this.peers().map((ws) => this.slotOf(ws)).filter((s) => s > 0).sort((a, b) => a - b);
   }
 
   broadcast(sender, msg) {
@@ -36,6 +53,11 @@ export class DuelRoom {
     }
   }
 
+  sendPresence() {
+    const slots = this.roster();
+    this.broadcastAll({ type: "presence", count: slots.length, slots });
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname !== "/ws") return new Response("not found", { status: 404 });
@@ -50,23 +72,24 @@ export class DuelRoom {
 
     // Role / capacity checks happen after accept so the client gets a real
     // protocol message instead of a bare handshake failure.
-    const roleTaken = this.state.getWebSockets(role).length > 0;
-    const full = this.peers().length >= 2;
-    this.state.acceptWebSocket(server, [role]);
+    const taken = this.roster();
+    const hostTaken = role === "host" && taken.includes(1);
+    let slot = 0;
+    if (role === "host") slot = 1;
+    else for (let s = 2; s <= MAX_PLAYERS; s++) if (!taken.includes(s)) { slot = s; break; }
 
-    if (roleTaken) {
-      try { server.send(JSON.stringify({ type: "role_taken" })); } catch (e) {}
-      try { server.close(4002, "role taken"); } catch (e) {}
+    if (hostTaken || slot === 0) {
+      this.state.acceptWebSocket(server, ["rejected"]);
+      try {
+        server.send(JSON.stringify({ type: hostTaken ? "role_taken" : "room_full" }));
+      } catch (e) {}
+      try { server.close(hostTaken ? 4002 : 4001, hostTaken ? "role taken" : "room full"); } catch (e) {}
       return new Response(null, { status: 101, webSocket: client });
     }
-    if (full) {
-      try { server.send(JSON.stringify({ type: "room_full" })); } catch (e) {}
-      try { server.close(4001, "room full"); } catch (e) {}
-      return new Response(null, { status: 101, webSocket: client });
-    }
 
-    // Let everyone (including the newcomer) know the current headcount.
-    this.broadcastAll({ type: "presence", count: this.peers().length });
+    this.state.acceptWebSocket(server, [role, "slot:" + slot]);
+    try { server.send(JSON.stringify({ type: "welcome", slot, role })); } catch (e) {}
+    this.sendPresence();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -77,23 +100,29 @@ export class DuelRoom {
       try { ws.send(JSON.stringify({ type: "pong", t: m.t })); } catch (e) {}
       return;
     }
-    // Everything else is relayed verbatim to the other player.
+    // Everything else is relayed verbatim to the other players.
     this.broadcast(ws, typeof message === "string" ? message : new TextDecoder().decode(message));
   }
 
   async webSocketClose(ws) {
-    this.broadcast(ws, { type: "peer_left" });
+    const slot = this.slotOf(ws);
+    if (!slot) return;
+    this.broadcast(ws, { type: "peer_left", slot, role: this.roleOf(ws) });
+    this.sendPresence();
   }
 
   async webSocketError(ws) {
-    this.broadcast(ws, { type: "peer_left" });
+    const slot = this.slotOf(ws);
+    if (!slot) return;
+    this.broadcast(ws, { type: "peer_left", slot, role: this.roleOf(ws) });
+    this.sendPresence();
   }
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/health") return json({ ok: true, game: "vortexduel" });
+    if (url.pathname === "/health") return json({ ok: true, game: "vortexduel", maxPlayers: MAX_PLAYERS });
     if (url.pathname === "/ws") {
       const room = (url.searchParams.get("room") || "").toUpperCase();
       if (!/^[A-Z0-9]{4,8}$/.test(room)) return json({ error: "bad room code" }, 400);
