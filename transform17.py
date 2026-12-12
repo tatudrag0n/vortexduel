@@ -22,11 +22,11 @@ patch("""        // Pick a target. Own core: pressure the enemy (keep mid spacin
         const enemyDashingIn = enemy.dashTimer > 0 &&
           Math.sign(enemy.dashVx) === Math.sign(me.x - enemy.x);
         if (distEnemy < 180 && (enemy.slashTimer > 0 || enemy.charging || enemyDashingIn)) {
-          if (me.parryTimer <= 0 && me.parryRecovery <= 0 && Math.random() < skill * 0.4) {
+          if (me.parryTimer <= 0 && me.parryRecovery <= 0 && Math.random() < skill * skill * 0.45) {
             return { left: awayLeft, right: !awayLeft, up: false, down: false,
                      slash: false, parry: true, dash: false, overdrive: false };
           }
-          if (me.dashCharges > 0 && Math.random() < skill * 0.14) {
+          if (me.dashCharges > 0 && Math.random() < skill * skill * 0.16) {
             return { left: awayLeft, right: !awayLeft, up: false, down: false,
                      slash: false, parry: false, dash: true, overdrive: false };
           }
