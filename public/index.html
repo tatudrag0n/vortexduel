@@ -725,6 +725,16 @@
             </div>
             <div class="net-row">
               <button id="btn-create-room" class="start-btn btn-violet">CREATE ROOM / ルームを作る</button>
+              <label style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:700; cursor:pointer; white-space:nowrap;">
+                <input type="checkbox" id="chk-public-room" checked style="width:18px; height:18px;" /> 公開ルーム（一覧に表示）
+              </label>
+            </div>
+            <div id="public-rooms" style="margin-top:12px; text-align:left;">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-size:13px; font-weight:900; letter-spacing:.08em;">公開ルーム一覧</span>
+                <button id="btn-refresh-rooms" class="preset-btn">↻ 更新</button>
+              </div>
+              <div id="public-room-list" style="font-size:13px; color:var(--muted); margin-top:6px;">読み込み中…</div>
             </div>
             <div class="net-row">
               <input id="input-room-code" class="room-input" maxlength="6" placeholder="CODE" autocomplete="off" spellcheck="false" />
@@ -3296,6 +3306,7 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
       let matchId = null;
       let serverMatchId = null; // issued by the Matchmaker for ranked matches
       let slotStats = {}; // host: slot -> sanitized stats from hello
+      let publicRoomTimer = null; // heartbeat while hosting a public room
       let netStatsList = null; // stats per slot for the current net match
       let myStats = (() => {
         const saved = JSON.parse(localStorage.getItem('vd_stats2') || 'null');
@@ -3540,7 +3551,54 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         window.focus();
       }
 
+      function stopPublicRoom() {
+        if (publicRoomTimer) {
+          clearInterval(publicRoomTimer);
+          publicRoomTimer = null;
+          if (netRoom) {
+            fetch('/api/rooms/unregister', {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ room: netRoom }), keepalive: true
+            }).catch(() => {});
+          }
+        }
+      }
+      function startPublicRoom(room) {
+        stopPublicRoom();
+        const beat = () => {
+          fetch('/api/rooms/register', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ room, hostName: myName || 'RONIN', count: Math.max(1, presenceSlots.length) })
+          }).catch(() => {});
+        };
+        beat();
+        publicRoomTimer = setInterval(beat, 10000);
+      }
+      function refreshPublicRooms() {
+        const list = document.getElementById('public-room-list');
+        if (!list) return;
+        fetch('/api/rooms').then((r) => r.json()).then((d) => {
+          const rooms = (d && d.rooms) || [];
+          if (!rooms.length) {
+            list.textContent = '公開ルームはありません。作って待とう。';
+            return;
+          }
+          list.innerHTML = rooms.map((r) =>
+            `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid rgba(255,255,255,.12);">
+               <span><b style="color:#fff;">${r.hostName}</b> のルーム <span style="letter-spacing:.1em;">${r.room}</span>（${r.count}/6人）</span>
+               <button class="preset-btn" data-join-room="${r.room}">参加</button>
+             </div>`).join('');
+          list.querySelectorAll('[data-join-room]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              sound.unlock();
+              connectNet(btn.dataset.joinRoom, 'guest');
+            });
+          });
+        }).catch(() => { list.textContent = '一覧を取得できませんでした'; });
+      }
+
       function teardownNet(silent) {
+        stopPublicRoom();
         if (netClient) { netClient.close(); netClient = null; }
         netRole = null; netRoom = null; remoteInputs = {}; lastInputs = {}; presenceSlots = []; mySlot = 1; netConfig = { playerCount: 2, cpuSlots: [] }; netAIs = {}; ranked = false; expectedHumans = 0; autoStarted = false; slotPids = {}; slotStats = {}; netStatsList = null;
         document.getElementById('room-info').classList.remove('show');
@@ -3849,7 +3907,15 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         let code = '';
         for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
         connectNet(code, 'host');
+        if (document.getElementById('chk-public-room').checked) startPublicRoom(code);
       });
+      document.getElementById('btn-refresh-rooms').addEventListener('click', refreshPublicRooms);
+      refreshPublicRooms();
+      setInterval(() => {
+        if (!document.getElementById('overlay-title').classList.contains('hidden') && !netRole) {
+          refreshPublicRooms();
+        }
+      }, 10000);
       bindInstant(document.getElementById('btn-join-room'), () => {
         sound.unlock();
         const code = (document.getElementById('input-room-code').value || '').trim().toUpperCase();
@@ -3870,6 +3936,7 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
       });
       function startHostMatch() {
         if (netRole !== 'host' || !netClient) return;
+        stopPublicRoom();
         const humans = presenceSlots.length ? presenceSlots : [1];
         const total = Math.min(6, cpuFill ? Math.max(4, humans.length) : humans.length);
         const cpuSlots = [];
