@@ -1928,12 +1928,14 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         const coreComingBack = c.owner === me.id &&
           Math.sign(c.vx) === Math.sign(me.x - c.x) && distCore < 300;
         if (c.owner === me.id && !coreComingBack) {
+          this.meleeHunt = false;
           const side = me.x < enemy.x ? -1 : 1;
           targetX = enemy.x + side * 175;
           targetY = enemy.y;
         } else {
           let px = c.x, py = c.y, pvx = c.vx, pvy = c.vy;
           targetX = c.x; targetY = c.y;
+          let reachable = false;
           const step = 1 / 30;
           for (let i = 0; i < 36; i++) {
             px += pvx * step; py += pvy * step;
@@ -1942,7 +1944,16 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
             if (py < ARENA.CEILING + CFG.CORE_R) { py = ARENA.CEILING + CFG.CORE_R; pvy = Math.abs(pvy); }
             if (py > ARENA.FLOOR - CFG.CORE_R) { py = ARENA.FLOOR - CFG.CORE_R; pvy = -Math.abs(pvy); }
             targetX = px; targetY = py;
-            if (py > 300) break; // reachable height: intercept here
+            if (py > 300) { reachable = true; break; } // reachable height: intercept here
+          }
+          if (!reachable) {
+            // Core stays out of reach for a while: go slash the player
+            // instead of waiting underneath it.
+            targetX = enemy.x;
+            targetY = enemy.y;
+            this.meleeHunt = true;
+          } else {
+            this.meleeHunt = false;
           }
         }
 
@@ -1952,7 +1963,8 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         let jumpNow = needJump;
         const wantDash = Math.abs(targetX - me.x) > 260 && me.dashCharges > 0 && Math.random() < 0.03 * skill;
         let startSlash = (distCore < 115 && (c.owner !== me.id || coreComingBack)) ||
-          (c.owner === me.id && distEnemy < 95); // melee pressure while core is ours
+          (c.owner === me.id && distEnemy < 95) || // melee pressure while core is ours
+          (this.meleeHunt && distEnemy < 100); // core unreachable: slash the player
         // Punish a whiffed enemy slash.
         if (enemy.slashCooldown > 0.12 && enemy.slashTimer <= 0 && distEnemy < 145 &&
             me.slashCooldown <= 0 && Math.random() < skill) {
@@ -1962,7 +1974,7 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         }
         // Spacing: if the enemy is glued to us and the core is not right
         // here to hit, back off instead of eating free slashes.
-        if (distEnemy < 118 && distCore > 135 && !startSlash) {
+        if (distEnemy < 118 && distCore > 135 && !startSlash && !this.meleeHunt) {
           const cornered = awayLeft ? me.x < ARENA.LEFT_WALL + 90 : me.x > ARENA.RIGHT_WALL - 90;
           moveLeft = awayLeft && !cornered;
           moveRight = !awayLeft && !cornered;
