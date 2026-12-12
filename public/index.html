@@ -572,13 +572,14 @@
     #matchmaking-info { display: none; margin-top: 14px; text-align: center; }
     #matchmaking-info.show { display: block; animation: fadeUp .35s both; }
     #leaderboard { margin-top: 12px; font-size: 12px; color: var(--muted); font-family: 'Noto Sans JP', sans-serif; }
-    .stat-row { display: grid; grid-template-columns: 86px 34px 1fr 34px 44px; align-items: center; gap: 8px; margin: 6px 0; font-family: 'Noto Sans JP', sans-serif; }
+    .stat-row { display: grid; grid-template-columns: 86px 30px 1fr 30px 62px; align-items: center; gap: 8px; margin: 4px 0; font-family: 'Noto Sans JP', sans-serif; }
     .stat-row .stat-name { font-size: 13px; font-weight: 700; text-align: left; }
     .stat-row .stat-name small { display: block; font-size: 10px; font-weight: 400; color: var(--muted); }
-    .stat-btn { height: 34px; font-size: 18px; font-weight: 900; color: var(--text, #fff); background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.25); cursor: pointer; }
+    .stat-btn { height: 30px; font-size: 16px; font-weight: 900; color: var(--text, #fff); background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.25); cursor: pointer; }
     .stat-btn:disabled { opacity: .3; cursor: default; }
-    .stat-pips { font-size: 17px; letter-spacing: 4px; text-align: center; color: var(--gold); }
-    .stat-pips .off { color: rgba(255,255,255,.22); }
+    .stat-bar { display: flex; gap: 3px; }
+    .stat-seg { flex: 1; height: 14px; background: rgba(255,255,255,.14); }
+    .stat-seg.on { background: var(--gold); }
     .stat-val { font-size: 12px; color: var(--muted); text-align: right; }
     .preset-btn { padding: 6px 12px; font-size: 12px; font-weight: 700; color: var(--text, #fff); background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.25); cursor: pointer; font-family: 'Noto Sans JP', sans-serif; }
     #leaderboard .lb-title { color: var(--gold); font-weight: 900; letter-spacing: .12em; text-align: center; margin-bottom: 4px; }
@@ -586,6 +587,29 @@
     #leaderboard td { padding: 2px 6px; }
     #leaderboard td.r { text-align: right; color: #e2e8f0; font-weight: 700; }
     #go-rating { font-size: 15px; font-weight: 900; color: var(--gold); min-height: 20px; margin-top: 2px; }
+    .menu-backdrop { position: absolute; inset: 0; background: rgba(4,8,20,.55); z-index: 60; }
+    .menu-drawer { position: absolute; top: 0; right: 0; height: 100%; width: min(340px, 88vw); z-index: 61; background: var(--panel-bg); border-left: 2px solid rgba(255,255,255,.2); padding: calc(14px + env(safe-area-inset-top)) 18px 18px; overflow-y: auto; font-family: 'Noto Sans JP', sans-serif; text-align: left; }
+    .menu-drawer.hidden, .menu-backdrop.hidden { display: none; }
+    .menu-head { display: flex; justify-content: space-between; align-items: center; font-weight: 900; font-size: 16px; margin-bottom: 8px; }
+    .menu-drawer h3 { font-size: 13px; letter-spacing: .15em; color: var(--gold); margin: 16px 0 8px; }
+    .menu-controls { font-size: 12.5px; line-height: 1.9; color: var(--muted); }
+    .menu-controls h4 { font-size: 12px; margin: 10px 0 2px; }
+    .menu-settings { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+    .menu-settings .util-btn { text-align: left; }
+    /* Compact title card */
+    .card { padding: 18px 22px; }
+    .mode-grid { gap: 12px; margin-bottom: 12px; }
+    .mode-panel { padding: 12px 14px; }
+    .online-panel { padding: 12px 14px; margin-bottom: 12px; }
+    .start-btn { padding: 11px 14px; }
+    .net-row { margin-top: 8px; }
+    @media (max-width: 560px) {
+      .card { padding: 14px 12px; }
+      .title { font-size: clamp(44px, 14vw, 64px) !important; }
+      .subtitle { font-size: 12px; }
+      .mode-panel p { display: none; }
+      .stat-name small { display: none; }
+    }
   </style>
 </head>
 <body class="pixel-on">
@@ -596,10 +620,42 @@
     <div class="top-bar">
       <button id="btn-home" class="util-btn" style="display:none;">⌂ TITLE</button>
       <button id="btn-net" class="util-btn"><span class="status-dot" id="net-dot"></span><span id="net-label">ONLINE</span></button>
-      <button id="btn-pixel" class="util-btn">🕹 PIXEL ON</button>
-      <button id="btn-touch" class="util-btn">🎮 TOUCH</button>
-      <button id="btn-sound" class="util-btn">🔊 SFX ON</button>
+      <button id="btn-menu" class="util-btn" aria-label="メニュー">☰</button>
     </div>
+
+    <!-- Hamburger drawer: controls + settings -->
+    <div id="menu-backdrop" class="menu-backdrop hidden"></div>
+    <aside id="menu-drawer" class="menu-drawer hidden">
+      <div class="menu-head">
+        <span>メニュー</span>
+        <button id="btn-menu-close" class="util-btn">✕</button>
+      </div>
+      <h3>操作方法</h3>
+      <div class="menu-controls">
+        <div>
+          <h4 class="p1-c">P1</h4>
+          <div>移動: <span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span>（斜め上で移動＋ジャンプ）</div>
+          <div>斬撃: <span class="kbd">J</span>/<span class="kbd">Z</span> 長押しで溜め</div>
+          <div>パリィ: <span class="kbd">K</span>/<span class="kbd">X</span>　ダッシュ: <span class="kbd">L</span>/<span class="kbd">C</span>　奥義: <span class="kbd">U</span>/<span class="kbd">V</span></div>
+        </div>
+        <div>
+          <h4 class="p2-c">P2（2人対戦）</h4>
+          <div>移動: <span class="kbd">↑</span><span class="kbd">←</span><span class="kbd">↓</span><span class="kbd">→</span></div>
+          <div>斬撃: <span class="kbd">M</span>　パリィ: <span class="kbd">,</span>　ダッシュ: <span class="kbd">.</span>　奥義: <span class="kbd">/</span></div>
+        </div>
+        <div>
+          <h4>スマホ</h4>
+          <div>左半分タッチでスティック出現。斜め上で移動＋ジャンプ、はじきでダッシュ。右側ボタンで斬撃／パリィ／奥義。</div>
+        </div>
+        <div>斬撃 ＞ パリィ ＞ 読合。3ラウンド先取、乱戦は最後の1人が勝ち。</div>
+      </div>
+      <h3>設定</h3>
+      <div class="menu-settings">
+        <button id="btn-sound" class="util-btn">🔊 SFX ON</button>
+        <button id="btn-pixel" class="util-btn">🕹 PIXEL ON</button>
+        <button id="btn-touch" class="util-btn">🎮 TOUCH</button>
+      </div>
+    </aside>
 
     <!-- Title Overlay -->
     <div id="overlay-title" class="overlay">
@@ -611,8 +667,8 @@
         <div class="mode-grid">
           <div class="mode-panel">
             <div>
-              <h2 class="p1-c">VS CPU [TACTICAL AI]</h2>
-              <p>軌道予測・溜め斬撃・ジャストパリィを駆使する戦術AIとの1対1真剣勝負</p>
+              <h2 class="p1-c">VS CPU</h2>
+              <p>戦術AIと1対1</p>
             </div>
             <div class="diff-group" id="diff-group">
               <button class="diff-btn" data-diff="ROOKIE">ROOKIE</button>
@@ -625,11 +681,8 @@
 
           <div class="mode-panel">
             <div>
-              <h2 class="p2-c">2P LOCAL [VERSUS]</h2>
-              <p>1台のキーボードで白熱の対人読み合いバトル（3ラウンド先取制）</p>
-            </div>
-            <div style="font-size:11px; color:var(--gold); font-weight:700; padding:6px 0;">
-              斬撃(SLASH) ＞ パリィ(PARRY) ＞ 読合(YOMI)
+              <h2 class="p2-c">2P LOCAL</h2>
+              <p>1台のキーボードで対人戦</p>
             </div>
             <button id="btn-vs-2p" class="start-btn btn-magenta">2P LOCAL / 2人対戦開始</button>
           </div>
@@ -637,8 +690,9 @@
 
 
         <div class="online-panel" id="stat-panel">
-          <h2>⚔ ステ振り / STATS</h2>
-          <p>10ポイントを5つのステータスに振り分け（各0〜5、初期値2）。オンラインでも自分の振りのまま戦えます。</p>
+          <h2 id="stat-toggle" style="cursor:pointer;">⚔ ステ振り <span id="stat-summary" style="font-size:12px; color:var(--muted); font-weight:700;"></span> <span id="stat-caret">▸</span></h2>
+          <div id="stat-body" style="display:none;">
+          <p>25ポイントを振り分け（各0〜10）</p>
           <div id="stat-rows"></div>
           <div class="net-row" style="justify-content:center; align-items:center; gap:8px; margin-top:10px; flex-wrap:wrap;">
             <span id="stat-remaining" style="font-size:13px; font-weight:700;"></span>
@@ -648,11 +702,12 @@
             <button class="preset-btn" data-preset="guard">守り</button>
             <button class="preset-btn" data-preset="parry">パリィ職人</button>
           </div>
+          </div>
         </div>
 
         <div class="online-panel" id="online-panel">
-          <h2>🌐 ONLINE VERSUS [ROOM MATCH]</h2>
-          <p>ランダムマッチはレートが近い相手と最大4人で対戦（不足分はCPU補充、結果でレートが変動）。ルームコード対戦は最大6人まで参加できるフレンド戦です。</p>
+          <h2>🌐 ONLINE</h2>
+          <p>ランダムマッチ＝レート戦（最大4人）／ルームコード＝最大6人のフレンド戦</p>
           <div id="net-lobby">
             <div class="net-row">
               <input id="input-player-name" class="room-input" maxlength="16" placeholder="名前 NAME" autocomplete="off" spellcheck="false" style="text-transform:none; letter-spacing:.05em;" />
@@ -688,20 +743,6 @@
             </div>
           </div>
         </div>
-        <div class="controls-box">
-          <div>
-            <h4 class="p1-c">P1 [AZURE RONIN - CYAN]</h4>
-            <div>移動: <span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span> | 斬撃(長押し溜め): <span class="kbd">J</span> / <span class="kbd">Z</span></div>
-            <div>パリィ: <span class="kbd">K</span> / <span class="kbd">X</span> | ダッシュ: <span class="kbd">L</span> / <span class="kbd">C</span> | 必殺(100%): <span class="kbd">U</span> / <span class="kbd">V</span></div>
-          </div>
-          <div>
-            <h4 class="p2-c">P2 [CRIMSON SHOGUN - MAGENTA]</h4>
-            <div>移動: <span class="kbd">↑</span><span class="kbd">←</span><span class="kbd">↓</span><span class="kbd">→</span> | 斬撃(長押し溜め): <span class="kbd">M</span> / <span class="kbd">Num1</span></div>
-            <div>パリィ: <span class="kbd">,</span> / <span class="kbd">Num2</span> | ダッシュ: <span class="kbd">.</span> / <span class="kbd">Num3</span> | 必殺(100%): <span class="kbd">/</span> / <span class="kbd">Num4</span></div>
-          </div>
-        </div>
-
-        <div class="quick-hint">PRESS [ENTER] OR [SPACE] TO LAUNCH VS CPU IMMEDIATELY</div>
       </div>
     </div>
 
@@ -1007,23 +1048,24 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
     ];
     function fighterStyle(id) { return FIGHTERS[((id || 1) - 1) % FIGHTERS.length]; }
 
-    // Stat allocation: 10 points over 5 stats (0-5 each, base 2 = neutral).
+    // Stat allocation: 25 points over 5 stats (0-10 each, base 5 = neutral).
     const STAT_DEFS = [
-      { key: 'atk', label: '攻撃', desc: '斬撃ダメージ', fmt: (v) => '×' + (1 + (v - 2) * 0.09).toFixed(2) },
-      { key: 'spd', label: '速度', desc: '移動速度', fmt: (v) => '×' + (1 + (v - 2) * 0.07).toFixed(2) },
-      { key: 'vit', label: '体力', desc: '最大HP', fmt: (v) => String(Math.round(100 * (1 + (v - 2) * 0.12))) },
-      { key: 'pry', label: 'パリィ', desc: '受付時間', fmt: (v) => '×' + (1 + (v - 2) * 0.18).toFixed(2) },
-      { key: 'dsh', label: 'ダッシュ', desc: '回復速度', fmt: (v) => '×' + (1 / (1 - (v - 2) * 0.12)).toFixed(2) }
+      { key: 'atk', label: '攻撃', desc: '斬撃ダメージ', fmt: (v) => '×' + (1 + (v - 5) * 0.054).toFixed(2) },
+      { key: 'spd', label: '速度', desc: '移動速度', fmt: (v) => '×' + (1 + (v - 5) * 0.042).toFixed(2) },
+      { key: 'vit', label: '体力', desc: '最大HP', fmt: (v) => String(Math.round(100 * (1 + (v - 5) * 0.072))) },
+      { key: 'pry', label: 'パリィ', desc: '受付時間', fmt: (v) => '×' + (1 + (v - 5) * 0.108).toFixed(2) },
+      { key: 'dsh', label: 'ダッシュ', desc: '回復速度', fmt: (v) => '×' + (1 / (1 - (v - 5) * 0.072)).toFixed(2) }
     ];
-    const STAT_POOL = 10;
-    const DEFAULT_STATS = { atk: 2, spd: 2, vit: 2, pry: 2, dsh: 2 };
+    const STAT_POOL = 25;
+    const STAT_MAX = 10;
+    const DEFAULT_STATS = { atk: 5, spd: 5, vit: 5, pry: 5, dsh: 5 };
     function sanitizeStats(s) {
       if (!s || typeof s !== 'object') return { ...DEFAULT_STATS };
       const out = {};
       let sum = 0;
       for (const d of STAT_DEFS) {
         const v = Math.round(Number(s[d.key]));
-        if (!Number.isFinite(v) || v < 0 || v > 5) return { ...DEFAULT_STATS };
+        if (!Number.isFinite(v) || v < 0 || v > STAT_MAX) return { ...DEFAULT_STATS };
         out[d.key] = v;
         sum += v;
       }
@@ -1032,11 +1074,11 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
     function statMults(s) {
       const st = sanitizeStats(s);
       return {
-        atk: 1 + (st.atk - 2) * 0.09,
-        spd: 1 + (st.spd - 2) * 0.07,
-        vit: 1 + (st.vit - 2) * 0.12,
-        pry: 1 + (st.pry - 2) * 0.18,
-        dsh: 1 - (st.dsh - 2) * 0.12 // multiplies dash cooldown (lower = faster)
+        atk: 1 + (st.atk - 5) * 0.054,
+        spd: 1 + (st.spd - 5) * 0.042,
+        vit: 1 + (st.vit - 5) * 0.072,
+        pry: 1 + (st.pry - 5) * 0.108,
+        dsh: 1 - (st.dsh - 5) * 0.072 // multiplies dash cooldown (lower = faster)
       };
     }
 
@@ -1719,6 +1761,15 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
           this.shake = Math.max(this.shake, 3 + c.tier * 1.5);
         }
 
+        // Anti-stall: a near-horizontal core would bounce at the ceiling
+        // forever, out of everyone's reach. Guarantee enough vertical
+        // speed to bring it back into play (total speed preserved).
+        if (Math.abs(c.vy) < 150) {
+          c.vy = (c.y < ARENA.HEIGHT * 0.5 ? 1 : -1) * 150;
+          const rest = Math.sqrt(Math.max(0, c.speed * c.speed - c.vy * c.vy));
+          c.vx = (c.vx < 0 ? -1 : 1) * rest;
+        }
+
         // Check Impact against Fighters
         for (const p of this.players) {
           if (c.owner !== 0 && c.owner !== p.id && p.hp > 0) {
@@ -1845,15 +1896,52 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
           return { ...this.intent, slash: true };
         }
 
-        // Intercept Plasma Core if neutral or owned by enemy
-        const targetX = (c.owner !== me.id) ? c.x : (ARENA.WIDTH * 0.5 + (me.x < ARENA.WIDTH * 0.5 ? -180 : 180));
-        const targetY = (c.owner !== me.id) ? c.y : ARENA.FLOOR - 40;
+        // Pick a target. Own core: pressure the enemy (keep mid spacing)
+        // instead of standing at a home point. Enemy/neutral core: run to
+        // the predicted intercept point, simulating wall bounces, so a
+        // core bouncing high up still gets chased where it will come down.
+        let targetX, targetY;
+        const coreComingBack = c.owner === me.id &&
+          Math.sign(c.vx) === Math.sign(me.x - c.x) && distCore < 300;
+        if (c.owner === me.id && !coreComingBack) {
+          const side = me.x < enemy.x ? -1 : 1;
+          targetX = enemy.x + side * 175;
+          targetY = enemy.y;
+        } else {
+          let px = c.x, py = c.y, pvx = c.vx, pvy = c.vy;
+          targetX = c.x; targetY = c.y;
+          const step = 1 / 30;
+          for (let i = 0; i < 36; i++) {
+            px += pvx * step; py += pvy * step;
+            if (px < ARENA.LEFT_WALL + CFG.CORE_R) { px = ARENA.LEFT_WALL + CFG.CORE_R; pvx = Math.abs(pvx); }
+            if (px > ARENA.RIGHT_WALL - CFG.CORE_R) { px = ARENA.RIGHT_WALL - CFG.CORE_R; pvx = -Math.abs(pvx); }
+            if (py < ARENA.CEILING + CFG.CORE_R) { py = ARENA.CEILING + CFG.CORE_R; pvy = Math.abs(pvy); }
+            if (py > ARENA.FLOOR - CFG.CORE_R) { py = ARENA.FLOOR - CFG.CORE_R; pvy = -Math.abs(pvy); }
+            targetX = px; targetY = py;
+            if (py > 300) break; // reachable height: intercept here
+          }
+        }
 
-        const moveLeft = targetX < me.x - 24;
-        const moveRight = targetX > me.x + 24;
+        let moveLeft = targetX < me.x - 24;
+        let moveRight = targetX > me.x + 24;
         const needJump = targetY < me.y - 55 && me.jumpsLeft > 0 && me.vy > -120;
         const wantDash = Math.abs(targetX - me.x) > 260 && me.dashCharges > 0 && Math.random() < 0.03 * skill;
-        const startSlash = distCore < 115 && (c.owner !== me.id || Math.random() < 0.15);
+        const distEnemy = Math.hypot(enemy.x - me.x, enemy.y - me.y);
+        const startSlash = (distCore < 115 && (c.owner !== me.id || coreComingBack)) ||
+          (c.owner === me.id && distEnemy < 95); // melee pressure while core is ours
+
+        // Idle watchdog: never just stand still. Patrol toward the enemy.
+        if (!moveLeft && !moveRight && !needJump && !startSlash && me.grounded) {
+          this.idleFrames = (this.idleFrames || 0) + 1;
+          if (this.idleFrames > 24) {
+            if (enemy.x < me.x - 60) moveLeft = true;
+            else if (enemy.x > me.x + 60) moveRight = true;
+            else if ((this.idleFrames >> 5) % 2 === 0) moveLeft = true;
+            else moveRight = true;
+          }
+        } else {
+          this.idleFrames = 0;
+        }
 
         this.intent = {
           left: moveLeft,
@@ -3158,7 +3246,18 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
       let serverMatchId = null; // issued by the Matchmaker for ranked matches
       let slotStats = {}; // host: slot -> sanitized stats from hello
       let netStatsList = null; // stats per slot for the current net match
-      let myStats = sanitizeStats(JSON.parse(localStorage.getItem('vd_stats') || 'null'));
+      let myStats = (() => {
+        const saved = JSON.parse(localStorage.getItem('vd_stats2') || 'null');
+        if (saved) return sanitizeStats(saved);
+        // Migrate the old 0-5 scale build by doubling it.
+        const old = JSON.parse(localStorage.getItem('vd_stats') || 'null');
+        if (old) {
+          const doubled = {};
+          for (const d of STAT_DEFS) doubled[d.key] = (Number(old[d.key]) || 0) * 2;
+          return sanitizeStats(doubled);
+        }
+        return { ...DEFAULT_STATS };
+      })();
       let mmSocket = null;
 
       // Persistent identity for rating (no account; id lives in this browser)
@@ -3586,11 +3685,11 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
 
       // Stat allocation UI
       const STAT_PRESETS = {
-        balance: { atk: 2, spd: 2, vit: 2, pry: 2, dsh: 2 },
-        attack: { atk: 5, spd: 2, vit: 1, pry: 0, dsh: 2 },
-        speed: { atk: 1, spd: 5, vit: 1, pry: 1, dsh: 2 },
-        guard: { atk: 1, spd: 1, vit: 4, pry: 4, dsh: 0 },
-        parry: { atk: 2, spd: 1, vit: 1, pry: 5, dsh: 1 }
+        balance: { atk: 5, spd: 5, vit: 5, pry: 5, dsh: 5 },
+        attack: { atk: 10, spd: 5, vit: 2, pry: 1, dsh: 7 },
+        speed: { atk: 2, spd: 10, vit: 2, pry: 3, dsh: 8 },
+        guard: { atk: 2, spd: 2, vit: 9, pry: 9, dsh: 3 },
+        parry: { atk: 4, spd: 3, vit: 2, pry: 10, dsh: 6 }
       };
       function renderStatPanel() {
         const rows = document.getElementById('stat-rows');
@@ -3598,15 +3697,18 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         const used = STAT_DEFS.reduce((a, d) => a + myStats[d.key], 0);
         rows.innerHTML = STAT_DEFS.map((d) => {
           const v = myStats[d.key];
-          const pips = '●'.repeat(v) + '<span class="off">' + '●'.repeat(5 - v) + '</span>';
+          const segs = Array.from({ length: 10 }, (_, i) =>
+            `<span class="stat-seg${i < v ? ' on' : ''}"></span>`).join('');
           return `<div class="stat-row">
             <div class="stat-name">${d.label}<small>${d.desc}</small></div>
             <button class="stat-btn" data-stat="${d.key}" data-dir="-1" ${v <= 0 ? 'disabled' : ''}>−</button>
-            <div class="stat-pips">${pips}</div>
-            <button class="stat-btn" data-stat="${d.key}" data-dir="1" ${v >= 5 || used >= STAT_POOL ? 'disabled' : ''}>＋</button>
-            <div class="stat-val">${d.fmt(v)}</div>
+            <div class="stat-bar">${segs}</div>
+            <button class="stat-btn" data-stat="${d.key}" data-dir="1" ${v >= STAT_MAX || used >= STAT_POOL ? 'disabled' : ''}>＋</button>
+            <div class="stat-val">${v} <small>${d.fmt(v)}</small></div>
           </div>`;
         }).join('');
+        const summary = document.getElementById('stat-summary');
+        if (summary) summary.textContent = STAT_DEFS.map((d) => `${d.label}${myStats[d.key]}`).join(' ');
         document.getElementById('stat-remaining').textContent =
           used >= STAT_POOL ? '振り分け完了' : `残り ${STAT_POOL - used} ポイント`;
         rows.querySelectorAll('.stat-btn').forEach((btn) => {
@@ -3614,10 +3716,10 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
             const key = btn.dataset.stat;
             const dir = Number(btn.dataset.dir);
             const next = { ...myStats, [key]: myStats[key] + dir };
-            if (next[key] < 0 || next[key] > 5) return;
+            if (next[key] < 0 || next[key] > STAT_MAX) return;
             if (STAT_DEFS.reduce((a, d) => a + next[d.key], 0) > STAT_POOL) return;
             myStats = next;
-            localStorage.setItem('vd_stats', JSON.stringify(myStats));
+            localStorage.setItem('vd_stats2', JSON.stringify(myStats));
             sound.unlock();
             sound.startBgm();
             renderStatPanel();
@@ -3627,13 +3729,19 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
       document.querySelectorAll('.preset-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           myStats = { ...STAT_PRESETS[btn.dataset.preset] };
-          localStorage.setItem('vd_stats', JSON.stringify(myStats));
+          localStorage.setItem('vd_stats2', JSON.stringify(myStats));
           sound.unlock();
           sound.startBgm();
           renderStatPanel();
         });
       });
       renderStatPanel();
+      document.getElementById('stat-toggle').addEventListener('click', () => {
+        const body = document.getElementById('stat-body');
+        const open = body.style.display === 'none';
+        body.style.display = open ? '' : 'none';
+        document.getElementById('stat-caret').textContent = open ? '▾' : '▸';
+      });
       document.addEventListener('pointerdown', () => { sound.unlock(); sound.startBgm(); }, { once: true });
 
       bindInstant(document.getElementById('btn-vs-cpu'), () => launchMatch('1P'));
@@ -3798,6 +3906,16 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         touchLayer.classList.toggle('active');
         showToast(touchLayer.classList.contains('active') ? 'タッチボタンを表示しました' : 'タッチボタンを隠しました');
       });
+
+      const menuDrawer = document.getElementById('menu-drawer');
+      const menuBackdrop = document.getElementById('menu-backdrop');
+      const setMenu = (open) => {
+        menuDrawer.classList.toggle('hidden', !open);
+        menuBackdrop.classList.toggle('hidden', !open);
+      };
+      bindInstant(document.getElementById('btn-menu'), () => setMenu(menuDrawer.classList.contains('hidden')));
+      bindInstant(document.getElementById('btn-menu-close'), () => setMenu(false));
+      menuBackdrop.addEventListener('click', () => setMenu(false));
 
       bindInstant(document.getElementById('btn-sound'), () => {
         const muted = sound.toggleMute();
