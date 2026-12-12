@@ -2994,6 +2994,7 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
       let autoStarted = false;
       let slotPids = {};
       let matchId = null;
+      let serverMatchId = null; // issued by the Matchmaker for ranked matches
       let mmSocket = null;
 
       // Persistent identity for rating (no account; id lives in this browser)
@@ -3312,6 +3313,7 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
           } else if (m.signal === 'rematch') {
             if (m.playerCount) netConfig = { playerCount: m.playerCount, cpuSlots: m.cpuSlots || [] };
             if (m.matchId) matchId = m.matchId;
+            if (typeof m.ranked === 'boolean') ranked = m.ranked;
             startNetMatch();
           } else if (m.signal === 'leave') {
             if ((m.slot || 0) === 1) {
@@ -3332,6 +3334,7 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
       function connectNet(room, role, opts) {
         teardownNet(true);
         ranked = !!(opts && opts.ranked);
+        serverMatchId = (opts && opts.matchId) || null;
         expectedHumans = (opts && opts.expectedHumans) || 0;
         autoStarted = false;
         slotPids = {};
@@ -3410,9 +3413,34 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
       bindInstant(document.getElementById('btn-vs-2p'), () => launchMatch('2P'));
       bindInstant(document.getElementById('btn-rematch'), () => {
         if (sim.mode === 'NET') {
-          if (netRole === 'host') matchId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-          if (netClient) netClient.send({ type: 'signal', signal: 'rematch', playerCount: netConfig.playerCount, cpuSlots: netConfig.cpuSlots, matchId });
-          startNetMatch();
+          const begin = () => {
+            if (netClient) netClient.send({ type: 'signal', signal: 'rematch', playerCount: netConfig.playerCount, cpuSlots: netConfig.cpuSlots, matchId, ranked });
+            startNetMatch();
+          };
+          if (ranked && netRole !== 'host') {
+            showToast('レート戦の再戦はホストが開始します');
+          } else if (ranked && matchId) {
+            // Fresh server-issued matchId, chained to the match just played.
+            fetch('/api/rematch', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ prevMatchId: matchId, pid: myPid })
+            })
+              .then((r) => r.json())
+              .then((d) => {
+                if (d && d.ok && d.matchId) { matchId = d.matchId; serverMatchId = d.matchId; }
+                else { ranked = false; matchId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+                begin();
+              })
+              .catch(() => {
+                ranked = false;
+                matchId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+                begin();
+              });
+          } else {
+            if (netRole === 'host') matchId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+            begin();
+          }
         } else {
           launchMatch(sim.mode === 'ATTRACT' ? '1P' : sim.mode, sim.playerCount);
         }
@@ -3460,7 +3488,12 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         const cpuSlots = [];
         for (let s = 1; s <= total; s++) if (!humans.includes(s)) cpuSlots.push(s);
         netConfig = { playerCount: total, cpuSlots };
-        matchId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        if (ranked && serverMatchId) {
+          matchId = serverMatchId;
+        } else {
+          ranked = false; // no server-issued matchId: play unranked
+          matchId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        }
         netClient.send({ type: 'signal', signal: 'start', diff: selectedDiff, playerCount: total, cpuSlots, matchId, ranked });
         startNetMatch();
       }
@@ -3510,7 +3543,7 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
             showToast(`マッチング成立！ ${roster}`);
             const room = m.room, role = m.role, humans = (m.players || []).length;
             stopMatchmaking();
-            connectNet(room, role, { ranked: true, expectedHumans: humans });
+            connectNet(room, role, { ranked: true, expectedHumans: humans, matchId: m.matchId });
           }
         };
         mmSocket.onclose = () => {
