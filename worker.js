@@ -32,8 +32,33 @@ function roomCode() {
   return s;
 }
 
+const NG_NAME_WORDS = [
+  'ちんこ','ちんぽ','まんこ','きんたま','ふぐり','くりとりす','ぱいずり','ふぇら','おなにー',
+  'ざーめん','せっくす','あなる','れいぷ','ちかん','ろりこん','ぺどふぃりあ','えろ',
+  'しね','死ね','ころす','殺す','きちがい','きち○い','がいじ','かたわ','めくら','つんぼ',
+  'にがー','くろんぼ','はんかくさい',
+  'fuck','shit','bitch','dick','pussy','cock','cunt','whore','slut','porn','rape','anal','sex',
+  'nigger','nigga','faggot','retard','chink','kike','spic','wetback','tranny','hentai','ecchi',
+];
+function normalizeNameForCheck(s) {
+  return String(s || '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/[0@]/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e')
+    .replace(/4/g, 'a').replace(/5\$/g, 's').replace(/7/g, 't')
+    .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]/g, '');
+}
+function isNgName(name) {
+  const n = normalizeNameForCheck(name);
+  if (!n) return false;
+  return NG_NAME_WORDS.some((w) => n.includes(normalizeNameForCheck(w)));
+}
+
 function cleanName(name) {
-  return String(name || "").replace(/[<>&"']/g, "").trim().slice(0, 16) || "RONIN";
+  const s = String(name || "").replace(/[<>&"']/g, "").trim().slice(0, 16);
+  if (!s || isNgName(s)) return "RONIN";
+  return s;
 }
 
 function validPid(pid) {
