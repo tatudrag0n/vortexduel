@@ -1903,6 +1903,23 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
           return { ...this.intent, slash: true };
         }
 
+        // Melee defense: an opponent who ignores the core and rushes in
+        // slashing must be answered, not walked into.
+        const distEnemy = Math.hypot(enemy.x - me.x, enemy.y - me.y);
+        const awayLeft = enemy.x > me.x;
+        const enemyDashingIn = enemy.dashTimer > 0 &&
+          Math.sign(enemy.dashVx) === Math.sign(me.x - enemy.x);
+        if (distEnemy < 180 && (enemy.slashTimer > 0 || enemy.charging || enemyDashingIn)) {
+          if (me.parryTimer <= 0 && me.parryRecovery <= 0 && Math.random() < skill * skill * 0.45) {
+            return { left: awayLeft, right: !awayLeft, up: false, down: false,
+                     slash: false, parry: true, dash: false, overdrive: false };
+          }
+          if (me.dashCharges > 0 && Math.random() < skill * skill * 0.16) {
+            return { left: awayLeft, right: !awayLeft, up: false, down: false,
+                     slash: false, parry: false, dash: true, overdrive: false };
+          }
+        }
+
         // Pick a target. Own core: pressure the enemy (keep mid spacing)
         // instead of standing at a home point. Enemy/neutral core: run to
         // the predicted intercept point, simulating wall bounces, so a
@@ -1932,10 +1949,25 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         let moveLeft = targetX < me.x - 24;
         let moveRight = targetX > me.x + 24;
         const needJump = targetY < me.y - 55 && me.jumpsLeft > 0 && me.vy > -120;
+        let jumpNow = needJump;
         const wantDash = Math.abs(targetX - me.x) > 260 && me.dashCharges > 0 && Math.random() < 0.03 * skill;
-        const distEnemy = Math.hypot(enemy.x - me.x, enemy.y - me.y);
-        const startSlash = (distCore < 115 && (c.owner !== me.id || coreComingBack)) ||
+        let startSlash = (distCore < 115 && (c.owner !== me.id || coreComingBack)) ||
           (c.owner === me.id && distEnemy < 95); // melee pressure while core is ours
+        // Punish a whiffed enemy slash.
+        if (enemy.slashCooldown > 0.12 && enemy.slashTimer <= 0 && distEnemy < 145 &&
+            me.slashCooldown <= 0 && Math.random() < skill) {
+          startSlash = true;
+          moveLeft = enemy.x < me.x - 10;
+          moveRight = enemy.x > me.x + 10;
+        }
+        // Spacing: if the enemy is glued to us and the core is not right
+        // here to hit, back off instead of eating free slashes.
+        if (distEnemy < 118 && distCore > 135 && !startSlash) {
+          const cornered = awayLeft ? me.x < ARENA.LEFT_WALL + 90 : me.x > ARENA.RIGHT_WALL - 90;
+          moveLeft = awayLeft && !cornered;
+          moveRight = !awayLeft && !cornered;
+          if (cornered && me.grounded) jumpNow = true;
+        }
 
         // Idle watchdog: never just stand still. Patrol toward the enemy.
         if (!moveLeft && !moveRight && !needJump && !startSlash && me.grounded) {
@@ -1953,7 +1985,7 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         this.intent = {
           left: moveLeft,
           right: moveRight,
-          up: needJump,
+          up: jumpNow,
           down: false,
           slash: startSlash,
           parry: false,
