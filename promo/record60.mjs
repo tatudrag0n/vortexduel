@@ -47,12 +47,28 @@ const key = async (code, type) => {
 };
 
 await send('Page.enable');
+// Manual virtual clock: rAF timestamps under CDP virtual time advance in
+// real time, which fast-forwards the game's accumulator loop. Override
+// rAF/performance.now so each captured frame is exactly one 60Hz step.
+await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+  window.__vnow = 0;
+  window.__rafQ = [];
+  performance.now = () => window.__vnow;
+  window.requestAnimationFrame = (cb) => { window.__rafQ.push(cb); return window.__rafQ.length; };
+  window.__stepFrame = () => {
+    window.__vnow += 1000 / 60;
+    const q = window.__rafQ; window.__rafQ = [];
+    for (const cb of q) cb(window.__vnow);
+  };
+` });
 await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
 await send('Page.navigate', { url: 'http://127.0.0.1:8123/' });
 await sleep(3500);
-await evalJs(`document.querySelector('[data-diff="MASTER"]').click()`);
+// bindInstant throttles by performance.now(); advance the manual clock
+// past its window before each synthetic click.
+await evalJs(`window.__vnow += 5000; document.querySelector('[data-diff="MASTER"]').click()`);
 await sleep(200);
-await evalJs(`document.getElementById('btn-vs-ffa').click()`);
+await evalJs(`window.__vnow += 1000; document.getElementById('btn-vs-ffa').click()`);
 await sleep(300);
 // Clean footage: hide touch buttons, top bar, and hints.
 await evalJs(`(() => {
@@ -62,8 +78,7 @@ await evalJs(`(() => {
   return 'hidden';
 })()`);
 
-// Freeze time, then advance exactly one 60fps frame at a time.
-await send('Emulation.setVirtualTimePolicy', { policy: 'pause' });
+// Step the manual clock one 60fps frame at a time (see override above).
 
 let seed = 11;
 const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -93,7 +108,7 @@ for (let f = 0; f < totalFrames; f++) {
     for (const c of [...held]) if (!want.has(c)) await setKey(c, false);
     for (const c of want) await setKey(c, true);
   }
-  await send('Emulation.setVirtualTimePolicy', { policy: 'advance', budget: 1000 / 60 });
+  await evalJs(`window.__stepFrame()`);
   const shot = await send('Page.captureScreenshot', { format: 'jpeg', quality: 88 });
   fs.writeFileSync(`${OUTDIR}/f${String(f).padStart(5, '0')}.jpg`, Buffer.from(shot.data, 'base64'));
   if (f % 300 === 0) console.log('frame', f);
