@@ -329,6 +329,38 @@ export class Matchmaker {
       return json({ ok: true, matchId });
     }
 
+    // Public room registry (only rooms whose host chose 公開 are listed).
+    if (url.pathname === "/rooms" && request.method === "GET") {
+      const all = await this.state.storage.list({ prefix: "room:" });
+      const now = Date.now();
+      const rooms = [];
+      for (const [key, rec] of all) {
+        if (!rec || now - rec.updatedAt > 30000) {
+          await this.state.storage.delete(key);
+        } else {
+          rooms.push({ room: key.slice(5), hostName: rec.hostName, count: rec.count });
+        }
+      }
+      rooms.sort((a, b) => b.count - a.count);
+      return json({ rooms: rooms.slice(0, 30) });
+    }
+    if ((url.pathname === "/rooms/register" || url.pathname === "/rooms/unregister") &&
+        request.method === "POST") {
+      let body = null;
+      try { body = await request.json(); } catch (e) {}
+      const room = String((body && body.room) || "").toUpperCase();
+      if (!/^[A-Z0-9]{4,8}$/.test(room)) return json({ error: "bad room" }, 400);
+      if (url.pathname === "/rooms/unregister") {
+        await this.state.storage.delete("room:" + room);
+        return json({ ok: true });
+      }
+      const count = Math.max(1, Math.min(MAX_PLAYERS, Math.round(Number(body.count)) || 1));
+      await this.state.storage.put("room:" + room, {
+        hostName: cleanName(body.hostName), count, updatedAt: Date.now(),
+      });
+      return json({ ok: true });
+    }
+
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("expected websocket", { status: 426 });
     }
@@ -432,6 +464,13 @@ export default {
     if (url.pathname === "/matchmake") {
       const stub = env.MATCHMAKER.get(env.MATCHMAKER.idFromName("global"));
       return stub.fetch(request);
+    }
+    if (url.pathname === "/api/rooms" || url.pathname === "/api/rooms/register" ||
+        url.pathname === "/api/rooms/unregister") {
+      const stub = env.MATCHMAKER.get(env.MATCHMAKER.idFromName("global"));
+      const inner = new URL(request.url);
+      inner.pathname = url.pathname.replace("/api", "");
+      return stub.fetch(new Request(inner.toString(), request));
     }
     if (url.pathname === "/api/rematch") {
       const stub = env.MATCHMAKER.get(env.MATCHMAKER.idFromName("global"));
