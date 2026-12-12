@@ -4,6 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>斬鞠（きりまり）— ドット絵サムライ対戦</title>
+  <meta name="description" content="斬撃を打ち返し合うドット絵サムライ対戦。最大6人オンライン乱戦、ジャストパリィ、ステ振り、レート戦。登録不要、ブラウザで今すぐ対戦。" />
+  <meta property="og:title" content="斬鞠（きりまり）— ドット絵サムライ対戦" />
+  <meta property="og:description" content="最大6人オンライン乱戦。ジャストパリィでカウンター、ステ振りで自分だけのビルド、レート戦あり。登録不要。" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://kirimari.mct-official.com/" />
+  <meta property="og:image" content="https://kirimari.mct-official.com/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚔️</text></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Noto+Sans+JP:wght@500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
@@ -619,7 +627,6 @@
     <!-- Top Right Utility Controls -->
     <div class="top-bar">
       <button id="btn-home" class="util-btn" style="display:none;">⌂ TITLE</button>
-      <button id="btn-net" class="util-btn"><span class="status-dot" id="net-dot"></span><span id="net-label">ONLINE</span></button>
       <button id="btn-menu" class="util-btn" aria-label="メニュー">☰</button>
     </div>
 
@@ -3913,8 +3920,8 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         menuDrawer.classList.toggle('hidden', !open);
         menuBackdrop.classList.toggle('hidden', !open);
       };
-      bindInstant(document.getElementById('btn-menu'), () => setMenu(menuDrawer.classList.contains('hidden')));
-      bindInstant(document.getElementById('btn-menu-close'), () => setMenu(false));
+      document.getElementById('btn-menu').addEventListener('click', () => setMenu(menuDrawer.classList.contains('hidden')));
+      document.getElementById('btn-menu-close').addEventListener('click', () => setMenu(false));
       menuBackdrop.addEventListener('click', () => setMenu(false));
 
       bindInstant(document.getElementById('btn-sound'), () => {
@@ -3922,7 +3929,6 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         document.getElementById('btn-sound').textContent = muted ? '🔇 MUTED' : '🔊 SFX ON';
       });
 
-      bindInstant(document.getElementById('btn-net'), () => modalNet.classList.remove('hidden'));
       bindInstant(document.getElementById('btn-close-net'), () => modalNet.classList.add('hidden'));
       bindInstant(document.getElementById('btn-copy-code'), () => {
         const code = modalNet.querySelector('pre').textContent;
