@@ -5,12 +5,17 @@
 // - Matchmaker: random-match queue. Forms a match of up to 4 (closest ratings
 //   to the longest-waiting player), or starts with 2-3 after a short wait.
 // - Ratings: persistent Elo ratings keyed by a client-generated player id.
-//   Results are reported by the match host (casual rating; no server sim).
+//   Results are reported by the match host (casual rating; no server sim),
+//   but only for a matchId the Matchmaker issued to those exact participants,
+//   at least MIN_MATCH_MS after issue, claimed exactly once.
 
 const MAX_PLAYERS = 6;
 const MATCH_TARGET = 4;
 const MATCH_WAIT_MS = 8000;
 const ROOM_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const MIN_MATCH_MS = 40000; // a real first-to-3 match cannot finish faster
+const ISSUED_TTL_MS = 2 * 60 * 60 * 1000;
+const RESULT_MIN_INTERVAL_MS = 40000; // per-pid spacing between rated results
 
 function json(obj, status) {
   return new Response(JSON.stringify(obj), {
@@ -192,12 +197,32 @@ export class Ratings {
       }
       const seenKey = "match:" + String(body.matchId).slice(0, 80);
       if (await this.state.storage.get(seenKey)) return json({ error: "duplicate" }, 409);
-      await this.state.storage.put(seenKey, Date.now());
 
       const records = [];
       for (const p of players) {
         records.push({ pid: p.pid, score: p.score, ...(await this.getPlayer(p.pid, p.name)) });
       }
+      const now = Date.now();
+      if (records.some((r) => now - (r.lastResultAt || 0) < RESULT_MIN_INTERVAL_MS)) {
+        return json({ error: "too frequent" }, 429);
+      }
+      // The match must be one the Matchmaker actually formed for these
+      // participants, old enough to have been played, and not yet claimed.
+      try {
+        const stub = this.env.MATCHMAKER.get(this.env.MATCHMAKER.idFromName("global"));
+        const res = await stub.fetch("http://matchmaker/claim", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ matchId: String(body.matchId), pids: players.map((p) => p.pid) }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          return json({ error: data.error || "unverified match" }, res.status);
+        }
+      } catch (e) {
+        return json({ error: "verification unavailable" }, 503);
+      }
+      await this.state.storage.put(seenKey, now);
       // Multiplayer Elo via pairwise decomposition, normalized by (n - 1).
       const n = records.length;
       const deltas = records.map(() => 0);
@@ -219,7 +244,7 @@ export class Ratings {
         r.games += 1;
         if (r.score === maxScore) r.wins += 1;
         await this.state.storage.put("p:" + r.pid, {
-          name: r.name, rating: r.rating, games: r.games, wins: r.wins,
+          name: r.name, rating: r.rating, games: r.games, wins: r.wins, lastResultAt: now,
         });
         results.push({ pid: r.pid, name: r.name, rating: r.rating, delta });
       }
@@ -252,8 +277,58 @@ export class Matchmaker {
     }
   }
 
+  async issueMatch(pids, room) {
+    const matchId = crypto.randomUUID();
+    await this.state.storage.put("issued:" + matchId, {
+      pids, room, issuedAt: Date.now(), used: false,
+    });
+    return matchId;
+  }
+
+  async cleanupIssued() {
+    const all = await this.state.storage.list({ prefix: "issued:" });
+    const cutoff = Date.now() - ISSUED_TTL_MS;
+    for (const [key, rec] of all) {
+      if (!rec || rec.issuedAt < cutoff) await this.state.storage.delete(key);
+    }
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
+
+    // Internal (Ratings -> Matchmaker): claim an issued match exactly once.
+    if (url.pathname === "/claim" && request.method === "POST") {
+      let body = null;
+      try { body = await request.json(); } catch (e) {}
+      if (!body || !body.matchId || !Array.isArray(body.pids)) return json({ error: "bad body" }, 400);
+      const key = "issued:" + String(body.matchId).slice(0, 80);
+      const rec = await this.state.storage.get(key);
+      if (!rec) return json({ error: "unknown match" }, 403);
+      if (rec.used) return json({ error: "duplicate" }, 409);
+      const age = Date.now() - rec.issuedAt;
+      if (age > ISSUED_TTL_MS) return json({ error: "match expired" }, 410);
+      if (age < MIN_MATCH_MS) return json({ error: "match too short" }, 425);
+      if (!body.pids.every((pid) => rec.pids.includes(pid))) {
+        return json({ error: "participants mismatch" }, 403);
+      }
+      rec.used = true;
+      await this.state.storage.put(key, rec);
+      return json({ ok: true, issuedAt: rec.issuedAt });
+    }
+
+    // Public: host asks for a fresh matchId for a ranked rematch, chained to
+    // the previous server-issued match so participants stay bound.
+    if (url.pathname === "/rematch" && request.method === "POST") {
+      let body = null;
+      try { body = await request.json(); } catch (e) {}
+      if (!body || !body.prevMatchId || !validPid(body.pid)) return json({ error: "bad body" }, 400);
+      const prev = await this.state.storage.get("issued:" + String(body.prevMatchId).slice(0, 80));
+      if (!prev || !prev.pids.includes(body.pid)) return json({ error: "unknown match" }, 403);
+      if (Date.now() - prev.issuedAt < MIN_MATCH_MS) return json({ error: "match too short" }, 425);
+      const matchId = await this.issueMatch(prev.pids, prev.room);
+      return json({ ok: true, matchId });
+    }
+
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("expected websocket", { status: 426 });
     }
@@ -283,12 +358,12 @@ export class Matchmaker {
     server.serializeAttachment({ pid, name, rating, joinedAt: Date.now() });
 
     this.sendQueue();
-    this.checkMatches();
+    await this.checkMatches();
     await this.state.storage.setAlarm(Date.now() + 2000);
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  checkMatches() {
+  async checkMatches() {
     for (;;) {
       const list = this.entries();
       if (list.length < 2) return;
@@ -307,6 +382,7 @@ export class Matchmaker {
       }
       const room = roomCode();
       const players = group.map((e) => ({ pid: e.pid, name: e.name, rating: e.rating }));
+      const matchId = await this.issueMatch(players.map((p) => p.pid), room);
       group.forEach((e, i) => {
         try {
           e.ws.send(JSON.stringify({
@@ -314,6 +390,7 @@ export class Matchmaker {
             room,
             role: i === 0 ? "host" : "guest",
             players,
+            matchId,
           }));
         } catch (err) {}
         try { e.ws.close(1000, "matched"); } catch (err) {}
@@ -323,7 +400,8 @@ export class Matchmaker {
   }
 
   async alarm() {
-    this.checkMatches();
+    await this.cleanupIssued();
+    await this.checkMatches();
     if (this.entries().length > 0) {
       this.sendQueue();
       await this.state.storage.setAlarm(Date.now() + 2000);
@@ -332,7 +410,7 @@ export class Matchmaker {
 
   async webSocketClose() {
     this.sendQueue();
-    this.checkMatches();
+    await this.checkMatches();
   }
 
   async webSocketError() {
@@ -354,6 +432,12 @@ export default {
     if (url.pathname === "/matchmake") {
       const stub = env.MATCHMAKER.get(env.MATCHMAKER.idFromName("global"));
       return stub.fetch(request);
+    }
+    if (url.pathname === "/api/rematch") {
+      const stub = env.MATCHMAKER.get(env.MATCHMAKER.idFromName("global"));
+      const inner = new URL(request.url);
+      inner.pathname = "/rematch";
+      return stub.fetch(new Request(inner.toString(), request));
     }
     if (url.pathname === "/api/rating" || url.pathname === "/api/leaderboard" || url.pathname === "/api/result") {
       const stub = env.RATINGS.get(env.RATINGS.idFromName("global"));
