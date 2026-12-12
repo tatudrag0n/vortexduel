@@ -2642,13 +2642,13 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
       drawFighters(ctx, sim, ghostPass) {
         for (let i = 0; i < sim.players.length; i++) {
           const p = sim.players[i];
+          if (p.hp <= 0) continue; // downed fighters vanish from the arena
           const isP1 = p.id % 2 === 1;
           const style = fighterStyle(p.id);
           const primary = style.color;
           const secondary = style.secondary;
           const armorDark = style.dark;
           ctx.save();
-          if (p.hp <= 0) ctx.globalAlpha = 0.32;
 
           // 1. Dash Afterimages
           if (!ghostPass) {
