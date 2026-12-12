@@ -80,8 +80,8 @@ cmd = [
     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "medium",
     "-c:a", "aac", "-b:a", "160k", "-ac", "2",
     "-movflags", "+faststart",
-    str(PROMO / "kirimari_promo_v4.mp4"),
+    str(PROMO / (sys.argv[1] if len(sys.argv) > 1 else "kirimari_promo_v4.mp4")),
 ]
 print("running ffmpeg...")
 subprocess.run(cmd, check=True)
-print("done", PROMO / "kirimari_promo_v4.mp4")
+print("done")
