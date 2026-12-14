@@ -3345,6 +3345,9 @@ function normalizeNameForCheck(s) {
     .replace(/4/g, 'a').replace(/5\$/g, 's').replace(/7/g, 't')
     .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]/g, '');
 }
+function escHtml(x) {
+  return String(x == null ? '' : x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
 function isNgName(name) {
   const n = normalizeNameForCheck(name);
   if (!n) return false;
@@ -3372,7 +3375,7 @@ function isNgName(name) {
             const el = document.getElementById('leaderboard');
             if (!el || !d || !Array.isArray(d.leaderboard) || d.leaderboard.length === 0) return;
             const rows = d.leaderboard.map((r, i) =>
-              `<tr><td>${i + 1}. ${r.name}</td><td class="r">${r.rating}</td><td class="r">${r.wins}勝/${r.games}戦</td></tr>`).join('');
+              `<tr><td>${i + 1}. ${escHtml(r.name)}</td><td class="r">${Number(r.rating) || 0}</td><td class="r">${Number(r.wins) || 0}勝/${Number(r.games) || 0}戦</td></tr>`).join('');
             el.innerHTML = `<div class="lb-title">🏆 RATING LEADERBOARD</div><table>${rows}</table>`;
           })
           .catch(() => {});
@@ -3608,8 +3611,8 @@ function isNgName(name) {
           }
           list.innerHTML = rooms.map((r) =>
             `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid rgba(255,255,255,.12);">
-               <span><b style="color:#fff;">${r.hostName}</b> のルーム <span style="letter-spacing:.1em;">${r.room}</span>（${r.count}/6人）</span>
-               <button class="preset-btn" data-join-room="${r.room}">参加</button>
+               <span><b style="color:#fff;">${escHtml(r.hostName)}</b> のルーム <span style="letter-spacing:.1em;">${escHtml(r.room)}</span>（${Number(r.count) || 0}/6人）</span>
+               <button class="preset-btn" data-join-room="${escHtml(r.room)}">参加</button>
              </div>`).join('');
           list.querySelectorAll('[data-join-room]').forEach((btn) => {
             btn.addEventListener('click', () => {
@@ -3647,7 +3650,7 @@ function isNgName(name) {
             const sb = document.getElementById('btn-net-start');
             if (m.count >= 2) {
               if (sb) { sb.style.display = ''; sb.classList.add('pulse-gold'); }
-              setNetStatus(`<b>参加者 ${m.count}/6 人。</b> START DUEL で開始できます（コードを共有すれば最大6人まで参加可能）`);
+              setNetStatus(`<b>参加者 ${Number(m.count) || 0}/6 人。</b> START DUEL で開始できます（コードを共有すれば最大6人まで参加可能）`);
               if (ranked && expectedHumans >= 2 && m.count >= expectedHumans && !autoStarted) {
                 autoStarted = true;
                 setNetStatus('<b>マッチング成立！</b> まもなく開始します…');
@@ -3658,7 +3661,7 @@ function isNgName(name) {
               setNetStatus('相手の参加を待っています <span class="wait-dots"><span></span><span></span><span></span></span>');
             }
           } else if (netRole === 'guest') {
-            setNetStatus(`<b>接続しました（あなたは P${mySlot}）。</b> 参加者 ${m.count}/6 人。ホストの開始を待っています…`);
+            setNetStatus(`<b>接続しました（あなたは P${mySlot}）。</b> 参加者 ${Number(m.count) || 0}/6 人。ホストの開始を待っています…`);
             netClient.send({ type: 'signal', signal: 'ready' });
           }
           return;
@@ -4020,7 +4023,7 @@ function isNgName(name) {
           let m = null;
           try { m = JSON.parse(ev.data); } catch (e) { return; }
           if (m.type === 'queue') {
-            mmStatus.innerHTML = `対戦相手を探しています（待機中 ${m.waiting} 人） <span class="wait-dots"><span></span><span></span><span></span></span>`;
+            mmStatus.innerHTML = `対戦相手を探しています（待機中 ${Number(m.waiting) || 0} 人） <span class="wait-dots"><span></span><span></span><span></span></span>`;
           } else if (m.type === 'matched') {
             const roster = (m.players || []).map((pl) => `${pl.name}(${pl.rating})`).join(' / ');
             showToast(`マッチング成立！ ${roster}`);
