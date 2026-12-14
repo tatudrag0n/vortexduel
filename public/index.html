@@ -1867,9 +1867,10 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
     // 3. TACTICAL AI OPPONENT
     // ----------------------------------------------------------------------------
     class AIController {
-      constructor(playerIdx, difficulty = 'VETERAN') {
+      constructor(playerIdx, difficulty = 'VETERAN', skillOverride = null) {
         this.idx = playerIdx;
         this.difficulty = difficulty;
+        this.skillOverride = skillOverride;
         this.thinkTimer = 0;
         this.intent = { left: false, right: false, up: false, down: false, slash: false, parry: false, dash: false, overdrive: false };
       }
@@ -1880,7 +1881,8 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
         const enemy = sim.nearestEnemy(me);
         const c = sim.core;
 
-        const skill = this.difficulty === 'MASTER' ? 0.94 : this.difficulty === 'VETERAN' ? 0.68 : 0.38;
+        const skill = this.skillOverride != null ? this.skillOverride
+          : this.difficulty === 'MASTER' ? 0.94 : this.difficulty === 'VETERAN' ? 0.68 : 0.38;
         const distCore = Math.hypot(c.x - me.x, c.y - me.y);
         const coreIncoming = c.owner !== 0 && c.owner !== me.id;
 
@@ -3305,6 +3307,9 @@ ws.send(JSON.stringify({ type: "state", state, inputs }));  // host -> guests (3
       let slotPids = {};
       let matchId = null;
       let serverMatchId = null; // issued by the Matchmaker for ranked matches
+      let botMatch = false; // ranked fallback vs bot; strength scales with my rating
+      let netDiff = null; // difficulty override for bot matches
+      let netBotSkill = null; // AI skill override scaled by player rating
       let slotStats = {}; // host: slot -> sanitized stats from hello
       let publicRoomTimer = null; // heartbeat while hosting a public room
       let netStatsList = null; // stats per slot for the current net match
@@ -3481,6 +3486,22 @@ function isNgName(name) {
       }
 
       function reportResult() {
+        if (botMatch) {
+          if (!matchId) return;
+          const players = [
+            { pid: myPid, score: sim.scores[0] },
+            { pid: 'bot-master', score: sim.scores[1] },
+          ];
+          fetch('/api/result', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ matchId, players })
+          })
+            .then((r) => r.json())
+            .then((d) => { if (d && d.ok) applyRatingResults(d.results); })
+            .catch(() => {});
+          return;
+        }
         const players = [];
         for (let slot = 1; slot <= netConfig.playerCount; slot++) {
           if (netConfig.cpuSlots.includes(slot)) continue;
@@ -3563,8 +3584,9 @@ function isNgName(name) {
       function startNetMatch() {
         sound.unlock();
         netAIs = {};
-        for (const slot of netConfig.cpuSlots) netAIs[slot] = new AIController(slot - 1, selectedDiff);
-        sim.resetMatch('NET', selectedDiff, netConfig.playerCount, netStatsList);
+        const diff = netDiff || selectedDiff;
+        for (const slot of netConfig.cpuSlots) netAIs[slot] = new AIController(slot - 1, diff, botMatch ? netBotSkill : null);
+        sim.resetMatch('NET', diff, netConfig.playerCount, netStatsList);
         sound.setBgmMode('fight');
         sound.startBgm();
         renderer.resetFX(sim);
@@ -3626,7 +3648,7 @@ function isNgName(name) {
       function teardownNet(silent) {
         stopPublicRoom();
         if (netClient) { netClient.close(); netClient = null; }
-        netRole = null; netRoom = null; remoteInputs = {}; lastInputs = {}; presenceSlots = []; mySlot = 1; netConfig = { playerCount: 2, cpuSlots: [] }; netAIs = {}; ranked = false; expectedHumans = 0; autoStarted = false; slotPids = {}; slotStats = {}; netStatsList = null;
+        netRole = null; netRoom = null; remoteInputs = {}; lastInputs = {}; presenceSlots = []; mySlot = 1; netConfig = { playerCount: 2, cpuSlots: [] }; netAIs = {}; ranked = false; expectedHumans = 0; autoStarted = false; slotPids = {}; slotStats = {}; netStatsList = null; botMatch = false; netDiff = null;
         document.getElementById('room-info').classList.remove('show');
         document.getElementById('net-lobby').style.display = '';
         if (netLabel) netLabel.textContent = 'ONLINE';
@@ -3646,6 +3668,11 @@ function isNgName(name) {
         }
         if (m.type === 'presence') {
           presenceSlots = m.slots || [];
+          if (netRole === 'host' && botMatch && !autoStarted) {
+            autoStarted = true;
+            setNetStatus(`<b>bot とレート戦！</b>（レート ${myRating || 1500} 相当）まもなく開始します…`);
+            setTimeout(() => { if (netRole === 'host' && sim.mode !== 'NET') startHostMatch(); }, 700);
+          }
           if (netRole === 'host') {
             const sb = document.getElementById('btn-net-start');
             if (m.count >= 2) {
@@ -3738,6 +3765,7 @@ function isNgName(name) {
         teardownNet(true);
         ranked = !!(opts && opts.ranked);
         serverMatchId = (opts && opts.matchId) || null;
+        botMatch = !!(opts && opts.botMatch);
         expectedHumans = (opts && opts.expectedHumans) || 0;
         autoStarted = false;
         slotPids = {};
@@ -3964,9 +3992,14 @@ function isNgName(name) {
         if (netRole !== 'host' || !netClient) return;
         stopPublicRoom();
         const humans = presenceSlots.length ? presenceSlots : [1];
-        const total = Math.min(6, cpuFill ? Math.max(4, humans.length) : humans.length);
+        const total = botMatch ? 2 : Math.min(6, cpuFill ? Math.max(4, humans.length) : humans.length);
         const cpuSlots = [];
         for (let s = 1; s <= total; s++) if (!humans.includes(s)) cpuSlots.push(s);
+        netDiff = botMatch ? 'MASTER' : null;
+        // Bot skill scales with the player's rating (MASTER = 0.94).
+        netBotSkill = botMatch
+          ? Math.max(0.4, Math.min(0.99, 0.55 + ((myRating || 1500) - 1300) * 0.0006))
+          : null;
         netConfig = { playerCount: total, cpuSlots };
         netStatsList = [];
         for (let s = 1; s <= total; s++) {
@@ -3978,7 +4011,7 @@ function isNgName(name) {
           ranked = false; // no server-issued matchId: play unranked
           matchId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
         }
-        netClient.send({ type: 'signal', signal: 'start', diff: selectedDiff, playerCount: total, cpuSlots, matchId, ranked, statsList: netStatsList });
+        netClient.send({ type: 'signal', signal: 'start', diff: netDiff || selectedDiff, playerCount: total, cpuSlots, matchId, ranked, statsList: netStatsList });
         startNetMatch();
       }
       bindInstant(document.getElementById('btn-net-start'), startHostMatch);
@@ -4000,7 +4033,9 @@ function isNgName(name) {
       }
       refreshRating();
 
+      let mmTimer = null;
       function stopMatchmaking() {
+        if (mmTimer) { clearInterval(mmTimer); mmTimer = null; }
         if (mmSocket) { try { mmSocket.close(); } catch (e) {} mmSocket = null; }
         document.getElementById('matchmaking-info').classList.remove('show');
         document.getElementById('net-lobby').style.display = '';
@@ -4016,14 +4051,47 @@ function isNgName(name) {
         document.getElementById('net-lobby').style.display = 'none';
         document.getElementById('matchmaking-info').classList.add('show');
         const mmStatus = document.getElementById('mm-status');
-        mmStatus.innerHTML = '対戦相手を探しています <span class="wait-dots"><span></span><span></span><span></span></span>';
+        let mmWaitLeft = 20;
+        let mmWaiting = 0;
+        const mmRender = () => {
+          mmStatus.innerHTML = `対戦相手を探しています（待機中 ${mmWaiting} 人）あと ${mmWaitLeft} 秒で bot とレート戦（強さはレート連動） <span class="wait-dots"><span></span><span></span><span></span></span>`;
+        };
+        mmRender();
+        if (mmTimer) clearInterval(mmTimer);
+        mmTimer = setInterval(() => {
+          mmWaitLeft -= 1;
+          if (mmWaitLeft > 0) { mmRender(); return; }
+          clearInterval(mmTimer); mmTimer = null;
+          fetch('/api/botmatch', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ pid: myPid })
+          })
+            .then((r) => r.json())
+            .then((d) => {
+              if (!mmSocket) return; // cancelled meanwhile
+              if (d && d.ok && d.matchId) {
+                stopMatchmaking();
+                showToast(`相手が見つからないため bot とレート戦！（レート ${myRating || 1500} 相当）`);
+                const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+                let code = '';
+                for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+                connectNet(code, 'host', { ranked: true, expectedHumans: 1, matchId: d.matchId, botMatch: true });
+              } else {
+                showToast('bot戦の開始に失敗しました', true);
+                stopMatchmaking();
+              }
+            })
+            .catch(() => { showToast('bot戦の開始に失敗しました', true); stopMatchmaking(); });
+        }, 1000);
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
         mmSocket = new WebSocket(`${proto}//${location.host}/matchmake?pid=${encodeURIComponent(myPid)}&name=${encodeURIComponent(myName || 'RONIN')}`);
         mmSocket.onmessage = (ev) => {
           let m = null;
           try { m = JSON.parse(ev.data); } catch (e) { return; }
           if (m.type === 'queue') {
-            mmStatus.innerHTML = `対戦相手を探しています（待機中 ${Number(m.waiting) || 0} 人） <span class="wait-dots"><span></span><span></span><span></span></span>`;
+            mmWaiting = Number(m.waiting) || 0;
+            mmRender();
           } else if (m.type === 'matched') {
             const roster = (m.players || []).map((pl) => `${pl.name}(${pl.rating})`).join(' / ');
             showToast(`マッチング成立！ ${roster}`);
