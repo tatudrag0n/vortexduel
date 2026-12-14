@@ -16,6 +16,7 @@ const ROOM_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const MIN_MATCH_MS = 40000; // a real first-to-3 match cannot finish faster
 const ISSUED_TTL_MS = 2 * 60 * 60 * 1000;
 const RESULT_MIN_INTERVAL_MS = 40000; // per-pid spacing between rated results
+const BOT_PID = "bot-master"; // ranked fallback opponent; rating mirrors the player's
 
 function json(obj, status) {
   return new Response(JSON.stringify(obj), {
@@ -176,6 +177,10 @@ export class Ratings {
   }
 
   async getPlayer(pid, name) {
+    if (pid === BOT_PID) {
+      // Placeholder; /result replaces rating with the opponent's (mirror).
+      return { name: "BOT", rating: 1500, games: 999, wins: 0, lastResultAt: 0 };
+    }
     let p = await this.state.storage.get("p:" + pid);
     if (!p) {
       p = { name: cleanName(name), rating: 1500, games: 0, wins: 0 };
@@ -201,7 +206,7 @@ export class Ratings {
       const all = await this.state.storage.list({ prefix: "p:" });
       const rows = [...all.entries()]
         .map(([key, p]) => ({ pid: key.slice(2), name: p.name, rating: p.rating, games: p.games, wins: p.wins }))
-        .filter((r) => r.games > 0 && !r.pid.startsWith("test-"))
+        .filter((r) => r.games > 0 && !r.pid.startsWith("test-") && r.pid !== BOT_PID)
         .sort((a, b) => b.rating - a.rating)
         .slice(0, 10);
       return json({ leaderboard: rows });
@@ -248,6 +253,13 @@ export class Ratings {
         return json({ error: "verification unavailable" }, 503);
       }
       await this.state.storage.put(seenKey, now);
+      // Bot mirrors the (single) human opponent's rating, so its strength
+      // and the Elo stakes scale with the player instead of being fixed.
+      const botRec = records.find((r) => r.pid === BOT_PID);
+      if (botRec) {
+        const human = records.find((r) => r.pid !== BOT_PID);
+        if (human) botRec.rating = human.rating;
+      }
       // Multiplayer Elo via pairwise decomposition, normalized by (n - 1).
       const n = records.length;
       const deltas = records.map(() => 0);
@@ -265,6 +277,10 @@ export class Ratings {
       for (let i = 0; i < n; i++) {
         const r = records[i];
         const delta = Math.round(deltas[i]);
+        if (r.pid === BOT_PID) {
+          results.push({ pid: r.pid, name: r.name, rating: r.rating, delta: 0 });
+          continue;
+        }
         r.rating += delta;
         r.games += 1;
         if (r.score === maxScore) r.wins += 1;
@@ -386,6 +402,14 @@ export class Matchmaker {
       return json({ ok: true });
     }
 
+    if (url.pathname === "/botmatch" && request.method === "POST") {
+      let body = null;
+      try { body = await request.json(); } catch (e) {}
+      if (!body || !validPid(body.pid)) return json({ error: "bad pid" }, 400);
+      const matchId = await this.issueMatch([body.pid, BOT_PID], "bot");
+      return json({ ok: true, matchId });
+    }
+
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("expected websocket", { status: 426 });
     }
@@ -491,7 +515,7 @@ export default {
       return stub.fetch(request);
     }
     if (url.pathname === "/api/rooms" || url.pathname === "/api/rooms/register" ||
-        url.pathname === "/api/rooms/unregister") {
+        url.pathname === "/api/rooms/unregister" || url.pathname === "/api/botmatch") {
       const stub = env.MATCHMAKER.get(env.MATCHMAKER.idFromName("global"));
       const inner = new URL(request.url);
       inner.pathname = url.pathname.replace("/api", "");
