@@ -2,9 +2,10 @@
   // VORTEX DUEL — Worker (game + online room relay) with a custom domain.
   // public/index.html is served as a static asset; worker.js handles /ws.
   "name": "vortexduel",
+  "preview_urls": false,
   "main": "worker.js",
   "compatibility_date": "2025-09-01",
-  "workers_dev": true,
+  "workers_dev": false,
   "assets": { "binding": "ASSETS", "directory": "./public" },
   "durable_objects": {
     "bindings": [
